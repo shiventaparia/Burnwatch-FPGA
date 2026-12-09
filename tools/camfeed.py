@@ -16,7 +16,6 @@ import time
 
 import cv2
 import numpy as np
-from screeninfo import get_monitors
 
 OUT_W, OUT_H = 1280, 720
 WINDOW = "burnwatch-feed"
@@ -49,6 +48,7 @@ def open_camera(index):
 
 
 def list_sources(max_cams=5):
+    from screeninfo import get_monitors
     for i, m in enumerate(get_monitors()):
         print(f"monitor {i}: {m.width}x{m.height} at ({m.x},{m.y}) {m.name}{' primary' if m.is_primary else ''}")
     print("probing cameras ...")
@@ -93,6 +93,7 @@ def main():
         print(f"camera {a.camera}: got {w}x{h}, reported {cap.get(cv2.CAP_PROP_FPS):.1f} fps"
               + ("" if (w, h) == (OUT_W, OUT_H) else f" (asked for {OUT_W}x{OUT_H}; letterboxing)"))
 
+    from screeninfo import get_monitors
     monitors = get_monitors()
     mon = monitors[a.monitor] if a.monitor is not None else monitors[-1]
     print(f"full screen on monitor {monitors.index(mon)} ({mon.width}x{mon.height}); keys: q quit, b black, space pause")

@@ -2,18 +2,23 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from burnwatch import Tracker
+from detector.regions import RegionTracker
 from cloud.verify import app
 
 
 def test_static_region_does_not_trigger_but_rising_region_does():
-    tracker = Tracker()
+    tracker = RegionTracker()
     scores = np.zeros((45, 80), dtype=np.uint8)
     scores[20:25, 20:25] = 255
     for t in range(10):
-        assert tracker.step(scores, 40, t) is None
+        tracker.update(scores, False, t)
+        assert tracker.candidate() is None
     scores[19, 20:25] = 255
-    assert tracker.step(scores, 40, 10)[0] == (20, 19, 25, 25)
+    for t in range(10, 17):
+        scores[19:25, 20:25] = 80 if t % 2 else 255
+        scores[18, 20:25] = 255 if t == 16 else 0
+        tracker.update(scores, False, t)
+    assert tracker.candidate().bbox_tiles == (20, 18, 25, 25)
 
 
 def test_cloud_event_to_notification(monkeypatch):

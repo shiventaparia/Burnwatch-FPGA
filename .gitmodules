@@ -1,0 +1,3 @@
+[submodule "upstream/Burnwatch"]
+    path = upstream/Burnwatch
+    url = https://github.com/sushant-mishra-dtu/Burnwatch.git

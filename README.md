@@ -20,4 +20,8 @@ Install NumPy and OpenCV, then run `python burnwatch.py --demo`. For recordings,
 
 Run `python -m pip install -r requirements-laptop.txt` and `python -m pytest -q` from the repository root. The synthetic demo exercises the detector and evidence writer. Field accuracy, live cloud delivery and end-to-end hardware performance require measurements with the target installation.
 
+The live runner uses the collaboration's region tracker (persistence, growth or rise, and score fluctuation). Its offline state machine, clip evaluator, replay viewer and labelled results are included. The [original 28-clip evaluation](docs/test_table.md) recorded suspects in 8 of 19 smoke clips and 2 of 9 negative clips. These are offline results from the shared project. The source videos are distributed separately.
+
+The complete collaborative revision is pinned as a Git submodule at `upstream/Burnwatch`. Run `git submodule update --init` to check out its original files and history alongside this version.
+
 Developed from the [original BurnWatch project](https://github.com/sushant-mishra-dtu/Burnwatch). See [LICENSE](LICENSE).

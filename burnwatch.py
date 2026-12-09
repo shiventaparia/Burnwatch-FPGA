@@ -3,7 +3,7 @@ import argparse
 import json
 import math
 import time
-from collections import deque
+from detector.regions import RegionTracker
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,35 +12,6 @@ import numpy as np
 
 from detector.config import Params, IMG_W, IMG_H, TILE_FULL
 from detector.golden import TileEngine
-
-
-class Tracker:
-    def __init__(self):
-        self.history = deque()
-        self.smooth = None
-        self.box = None
-
-    def step(self, scores, threshold, t):
-        self.smooth = scores * .4 if self.smooth is None else .6*self.smooth + .4*scores
-        mask = (self.smooth >= threshold).astype(np.uint8)
-        n, labels, stats, centers = cv2.connectedComponentsWithStats(mask, connectivity=8)
-        if n == 1 or max(stats[1:, 4]) < 4:
-            self.history.clear()
-            self.box = None
-            return None
-        idx = 1 + np.argmax(stats[1:, 4])
-        x, y, w, h, area = map(int, stats[idx])
-        box = (x, y, x+w, y+h)
-        old = self.box
-        if old and (min(old[2],box[2]) <= max(old[0],x) or min(old[3],box[3]) <= max(old[1],y)):
-            self.history.clear()
-        self.box = box
-        self.history.append((t, area, y, centers[idx,1]))
-        while len(self.history)>1 and self.history[1][0] <= t-6:
-            self.history.popleft()
-        start, old_area, top, center = self.history[0]
-        if t-start >= 6 and (area >= old_area*1.25 or y < top or centers[idx,1] < center):
-            return box, area, round(float(scores[labels == idx].mean())/255, 2)
 
 
 def hdmi_frames():
@@ -72,7 +43,7 @@ def frames(args):
         for i in range(48):
             frame = np.full((IMG_H, IMG_W, 3), 38, np.uint8)
             if i >= 5:
-                frame[480-(i-5)*6:560, 560:720] = 128
+                frame[480-(i-5)*6:560, 560:720] = 65 if i % 2 else 128
             yield i/3, frame
         return
     cap = cv2.VideoCapture(args.video if args.video is not None else args.camera)
@@ -125,7 +96,7 @@ def main():
         engine = PlEngine(args.pl_bit, params)
     else:
         engine = TileEngine(params)
-    tracker = Tracker()
+    tracker = RegionTracker(t_flag=params.T_FLAG)
     state = "CLEAR"
     last_event = -math.inf
     count = events = 0
@@ -135,9 +106,10 @@ def main():
             for t, frame in stream:
                 frame = cv2.resize(frame, (IMG_W, IMG_H))
                 scores, gate, _ = engine.step(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                region = None if gate else tracker.step(scores, params.T_FLAG, t)
+                tracker.update(scores, gate, t)
+                region = None if gate else tracker.candidate()
                 if region and state == "CLEAR" and t-last_event >= 120:
-                    box, area, score = region
+                    box, area, score = region.bbox_tiles, region.tiles, round(region.score_mean / 255, 2)
                     x,y,r,b = [v*TILE_FULL for v in box]
                     raw = frame.copy() if s3 else None
                     cv2.rectangle(frame,(x,y),(r-1,b-1),(0,191,255),3)
@@ -159,7 +131,7 @@ def main():
                                       ContentType="image/jpeg", Metadata=s3_metadata(event))
                     state, last_event = "SUSPECT", t
                     events += 1
-                elif not gate and tracker.box is None:
+                elif not gate and tracker.region is None:
                     state = "CLEAR"
                 count += 1
                 if args.view:
