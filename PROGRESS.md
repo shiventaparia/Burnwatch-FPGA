@@ -1,6 +1,6 @@
 # BurnWatch progress (agents keep this file up to date)
 
-> Historical project record. The current verifier uses Qwen2.5-VL-7B-Instruct. Follow [cloud setup](cloud/README.md) for inference and deployment.
+> Historical project record. The current verifier uses Qwen3.5-9B. Follow [cloud setup](cloud/README.md) for inference and deployment.
 
 ## "continue" protocol
 

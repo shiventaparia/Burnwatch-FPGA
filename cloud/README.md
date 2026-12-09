@@ -25,7 +25,7 @@ before deployment or credential provisioning. The exact policies are in
 On a GPU host with vLLM installed, run:
 
 ~~~sh
-vllm serve Qwen/Qwen2.5-VL-7B-Instruct
+vllm serve Qwen/Qwen3.5-9B --max-model-len 8192
 ~~~
 
 Expose its OpenAI-compatible /v1 endpoint over authenticated HTTPS reachable from Lambda. Configure VisionBaseUrl and the matching VisionApiKey during deployment. The server runs the model. Lambda sends the JPEG and region coordinates, validates the JSON response and records the model ID on each verdict. A failed inference raises an error before any verdict or alert is published.

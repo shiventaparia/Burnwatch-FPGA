@@ -1,6 +1,6 @@
 # BurnWatch: build plan for Saturday 10 Oct 2026
 
-> Historical project record. The current verifier uses Qwen2.5-VL-7B-Instruct. Follow [cloud setup](cloud/README.md) for inference and deployment.
+> Historical project record. The current verifier uses Qwen3.5-9B. Follow [cloud setup](cloud/README.md) for inference and deployment.
 
 > **Repository status at the current checkpoint:** the Python golden model, golden-vector tooling, camera/HDMI utilities, standalone RTL simulation, native synthesis/OOC reports and ZedBoard/VIO package now exist. The ARM region/state runtime, device cloud client, live viewer, HLS/AXI overlay and Lambda verifier remain unfinished. Treat the plan below as the historical implementation plan; use `README.md`, `PROGRESS.md` and the validation reports for the current evidence boundary.
 

@@ -29,8 +29,8 @@ def check_images(jpeg, camera, bbox, time_ist):
               f"confidence (probability of smoke), likely_source (one of {SOURCES}), evidence "
               "(one sentence describing visible evidence), complaint_text (empty unless open "
               "burning of waste or biomass is visible; then draft a factual report without assigning blame).")
-    model = "Qwen/Qwen2.5-VL-7B-Instruct"
-    payload = {"model": model, "temperature": 0, "max_tokens": 1024,
+    model = "Qwen/Qwen3.5-9B"
+    payload = {"model": model, "chat_template_kwargs": {"enable_thinking": False}, "temperature": 0, "max_tokens": 1024,
                "messages": [{"role": "user", "content": [
                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + data}},
                    {"type": "text", "text": prompt}]}]}

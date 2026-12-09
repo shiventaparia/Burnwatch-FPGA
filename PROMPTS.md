@@ -1,6 +1,6 @@
 # BurnWatch: build prompts
 
-> Historical project record. The current verifier uses Qwen2.5-VL-7B-Instruct. Follow [cloud setup](cloud/README.md) for inference and deployment.
+> Historical project record. The current verifier uses Qwen3.5-9B. Follow [cloud setup](cloud/README.md) for inference and deployment.
 
 Paste each prompt into Claude Code opened at the repo root, where [CLAUDE.md](CLAUDE.md) gives it the shared context. Timing and owners are in [BUILD_PLAN.md](BUILD_PLAN.md). Fill in `<…>` placeholders before pasting.
 

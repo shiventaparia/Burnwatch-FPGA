@@ -66,7 +66,7 @@ The Lambda is triggered by S3, not by this message. The event exists for the IoT
 
 ### Verdict (Lambda → `burnwatch/<camera>/verdict`)
 ```json
-{"camera":"rwa-gate-2","ts":1791622800,"is_smoke":true,"confidence":0.86,"likely_source":"leaf or biomass burning","state":"CONFIRMED","verifier":"Qwen/Qwen2.5-VL-7B-Instruct","evidence":"A grey plume rises from a pile of leaves at the left of the box."}
+{"camera":"rwa-gate-2","ts":1791622800,"is_smoke":true,"confidence":0.86,"likely_source":"leaf or biomass burning","state":"CONFIRMED","verifier":"Qwen/Qwen3.5-9B","evidence":"A grey plume rises from a pile of leaves at the left of the box."}
 ```
 | Field | Type | Meaning |
 |---|---|---|

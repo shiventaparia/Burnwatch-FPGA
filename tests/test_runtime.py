@@ -34,7 +34,7 @@ def test_cloud_event_to_notification(monkeypatch):
     service["s3"].get_object.return_value = {"Body": io.BytesIO(b"sample-jpeg")}
     def reply(request, timeout):
         payload = json.loads(request.data)
-        assert payload["model"] == "Qwen/Qwen2.5-VL-7B-Instruct"
+        assert payload["model"] == "Qwen/Qwen3.5-9B"
         assert request.full_url == "https://vision.example/v1/chat/completions"
         assert payload["messages"][0]["content"][0]["image_url"]["url"].endswith("c2FtcGxlLWpwZWc=")
         result = dict(is_smoke=True, confidence=.88, likely_source="unclear", evidence="Smoke.", complaint_text="")
@@ -49,7 +49,7 @@ def test_cloud_event_to_notification(monkeypatch):
         assert item["state"] == "CONFIRMED"
         service["sns"].publish.assert_called_once()
         service["iot-data"].publish.assert_called_once()
-        assert item["verifier"] == "Qwen/Qwen2.5-VL-7B-Instruct"
+        assert item["verifier"] == "Qwen/Qwen3.5-9B"
 
 def test_vision_schema_and_fenced_json():
     import json
