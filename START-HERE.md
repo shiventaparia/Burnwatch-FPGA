@@ -18,7 +18,7 @@ On PYNQ-Z2, connect a 720p HDMI source to HDMI IN and run `bash device/run.sh bu
 
 For AWS delivery, install boto3, deploy the existing SAM stack, confirm the SNS subscription and configure the device IAM credentials. Add `--bucket YOUR_STACK_BUCKET --camera-id rwa-gate-2` to the live input command. Evidence is saved locally before upload. Use a separate camera ID for each device. An upload failure stops the runner and leaves local evidence on disk.
 
-The S3-triggered Lambda uses Amazon Rekognition smoke labels, stores the result in DynamoDB, publishes the verdict over IoT and requests an SNS alert for a confirmed label. Delivery is at least once, so a retried invocation can repeat an alert. The local preview shows detector state only. Configured Bedrock and NVIDIA vision backends run before the Rekognition fallback. Cloud deployment, camera calibration and real-board testing require the target environment.
+The S3-triggered Lambda uses the Qwen2.5-VL-7B-Instruct vision model, stores the result in DynamoDB, publishes the verdict over IoT and requests an SNS alert for a confirmed label. Delivery is at least once, so a retried invocation can repeat an alert. The local preview shows detector state only. Configure the model endpoint as described in [cloud setup](cloud/README.md). Cloud deployment, camera calibration and real-board testing require the target environment.
 
 ## Build the memory-fed FPGA accelerator
 

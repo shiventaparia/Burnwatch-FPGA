@@ -1,1 +1,1 @@
-anthropic[bedrock]
+# The verifier uses the Python standard library and the Lambda runtime's boto3.

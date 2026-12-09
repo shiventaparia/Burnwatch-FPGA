@@ -1,5 +1,7 @@
 # BurnWatch: build prompts
 
+> Historical project record. The current verifier uses Qwen2.5-VL-7B-Instruct. Follow [cloud setup](cloud/README.md) for inference and deployment.
+
 Paste each prompt into Claude Code opened at the repo root, where [CLAUDE.md](CLAUDE.md) gives it the shared context. Timing and owners are in [BUILD_PLAN.md](BUILD_PLAN.md). Fill in `<…>` placeholders before pasting.
 
 > **You usually don't paste these.** Type `continue` in Claude Code or Codex. The agent picks its next task from [PROGRESS.md](PROGRESS.md), runs the matching prompt below, and updates its status. **Agents keep this file current:** if a fact learned during the build (region, version, file name, API) makes a later prompt wrong, the agent edits that prompt here and logs the change under "Plan changes" in PROGRESS.md. Paste a prompt by hand only to redo or jump to a specific step. The agent still updates PROGRESS.md afterwards.

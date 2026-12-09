@@ -14,16 +14,6 @@ else:
     from vision import check_images
 
 
-def classify(labels, threshold):
-    smoke = max((float(label["Confidence"]) / 100 for label in labels
-                 if label["Name"].casefold() == "smoke"), default=0.0)
-    return dict(is_smoke=smoke > 0, confidence=round(smoke, 2),
-                likely_source="unclear", verifier="rekognition",
-                state="CONFIRMED" if smoke > 0 and smoke >= threshold else "REJECTED",
-                evidence=(f"Rekognition reported a Smoke label at {smoke:.0%} confidence."
-                          if smoke else "Rekognition returned no Smoke label."))
-
-
 def process(record):
     bucket = record["s3"]["bucket"]["name"]
     key = unquote_plus(record["s3"]["object"]["key"])
@@ -38,24 +28,15 @@ def process(record):
     start = time.monotonic()
     threshold = float(os.environ["CONF_THRESHOLD"])
     when = datetime.fromtimestamp(ts, timezone(timedelta(hours=5, minutes=30))).isoformat()
-    model_result = None
-    if os.getenv("MODEL_ID") or os.getenv("NVIDIA_MODEL_ID"):
-        body = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"]
-        try:
-            model_result = check_images(body.read(), camera, metadata["bbox"], when)
-        finally:
-            body.close()
-    complaint = ""
-    if model_result is None:
-        result = boto3.client("rekognition").detect_labels(
-            Image={"S3Object": {"Bucket": bucket, "Name": key}}, MaxLabels=100, MinConfidence=60)
-        verdict = classify(result["Labels"], threshold)
-    else:
-        verifier, verdict = model_result
-        complaint = verdict.pop("complaint_text")
-        verdict["state"] = "CONFIRMED" if verdict["is_smoke"] and verdict["confidence"] >= threshold else "REJECTED"
-        verdict["confidence"] = round(verdict["confidence"], 2)
-        verdict["verifier"] = verifier
+    body = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"]
+    try:
+        verifier, verdict = check_images(body.read(), camera, metadata["bbox"], when)
+    finally:
+        body.close()
+    complaint = verdict.pop("complaint_text")
+    verdict["state"] = "CONFIRMED" if verdict["is_smoke"] and verdict["confidence"] >= threshold else "REJECTED"
+    verdict["confidence"] = round(verdict["confidence"], 2)
+    verdict["verifier"] = verifier
     verdict.update(camera=camera, ts=ts)
     duration = round((time.monotonic()-start)*1000)
     event_time = datetime.fromisoformat(record["eventTime"].replace("Z", "+00:00"))

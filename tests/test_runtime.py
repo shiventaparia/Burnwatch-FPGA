@@ -19,10 +19,23 @@ def test_static_region_does_not_trigger_but_rising_region_does():
 def test_cloud_event_to_notification(monkeypatch):
     for k, v in dict(TABLE="events", CONF_THRESHOLD="0.6", TOPIC_ARN="alerts", IOT_ENDPOINT="endpoint").items():
         monkeypatch.setenv(k, v)
-    service = {name: MagicMock() for name in ("s3", "iot-data", "rekognition", "sns")}
+    service = {name: MagicMock() for name in ("s3", "iot-data", "sns")}
     service["s3"].head_object.return_value = {"Metadata": dict(camera="gate", ts="12", score="0.8",
                                                                tiles="4", bbox="[0,0,32,32]")}
-    service["rekognition"].detect_labels.return_value = {"Labels": [{"Name": "Smoke", "Confidence": 88}]}
+    import io
+    import json
+    from cloud.verify import vision
+    monkeypatch.setenv("VISION_BASE_URL", "https://vision.example/v1")
+    service["s3"].get_object.return_value = {"Body": io.BytesIO(b"sample-jpeg")}
+    def reply(request, timeout):
+        payload = json.loads(request.data)
+        assert payload["model"] == "Qwen/Qwen2.5-VL-7B-Instruct"
+        assert request.full_url == "https://vision.example/v1/chat/completions"
+        assert payload["messages"][0]["content"][0]["image_url"]["url"].endswith("c2FtcGxlLWpwZWc=")
+        result = dict(is_smoke=True, confidence=.88, likely_source="unclear", evidence="Smoke.", complaint_text="")
+        choice = {"finish_reason":"stop","message":{"content":json.dumps(result)}}
+        return io.BytesIO(json.dumps({"choices":[choice]}).encode())
+    monkeypatch.setattr(vision.urllib.request, "urlopen", reply)
     record = dict(eventTime="2026-10-10T00:00:00Z", s3={"bucket":{"name":"frames"},
                                                           "object":{"key":"frames/gate/12.jpg"}})
     with patch.object(app.boto3, "client", side_effect=lambda name, **kw: service[name]), patch.object(app.boto3, "resource") as resource:
@@ -31,7 +44,7 @@ def test_cloud_event_to_notification(monkeypatch):
         assert item["state"] == "CONFIRMED"
         service["sns"].publish.assert_called_once()
         service["iot-data"].publish.assert_called_once()
-    assert app.classify([], .6)["state"] == "REJECTED"
+        assert item["verifier"] == "Qwen/Qwen2.5-VL-7B-Instruct"
 
 def test_vision_schema_and_fenced_json():
     import json

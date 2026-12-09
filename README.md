@@ -13,7 +13,7 @@ Install NumPy and OpenCV, then run `python burnwatch.py --demo`. For recordings,
 | Video runtime | Camera, file and deterministic demo inputs, persistent region tracking, JSONL event logs and annotated JPEG evidence. |
 | PYNQ-Z2 | Base overlay HDMI capture feeds the ARM reference model. Board validation is pending. A memory-fed overlay build script and AXI driver are included for video and USB-camera inputs. Bitstream generation and on-board validation are pending. |
 | FPGA datapath | [Vitis HLS](hls/README.md), [standalone RTL and implementation reports](overlays/rtl_sim/README.md), and a [ZedBoard VIO project](zedboard/README.md). |
-| Optional AWS delivery | Uploads original suspect frames to S3. Lambda classifies Rekognition labels, writes a DynamoDB item, publishes an IoT verdict and requests an SNS alert for confirmed labels. Tests exercise this path with mocked service clients. |
+| Optional AWS delivery | Uploads original suspect frames to S3. Lambda requests a Qwen2.5-VL-7B-Instruct verdict, writes a DynamoDB item, publishes an IoT verdict and requests an SNS alert for confirmed labels. Tests exercise this path with mocked service clients. |
 | Design | [Wire formats and fixed-point specification](docs/contracts.md), [architecture diagrams](docs/README.md) and [project plan](BUILD_PLAN.md). |
 
 ## Validation

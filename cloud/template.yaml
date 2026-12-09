@@ -7,24 +7,15 @@ Parameters:
     Type: String
     AllowedPattern: '^[^\s@]+@[^\s@]+\.[^\s@]+$'
     Description: Confirm the SNS subscription sent to this email address.
-  BedrockModelId:
+  VisionBaseUrl:
     Type: String
-    Default: anthropic.claude-haiku-5-5
-    AllowedPattern: '^anthropic\.[a-zA-Z0-9.:-]+$'
-    Description: Claude model on the Bedrock Mantle endpoint in this region (primary verifier).
-  NvidiaApiKey:
+    AllowedPattern: '^https://[^\s]+$'
+    Description: HTTPS base URL including /v1 for the Qwen vision model server.
+  VisionApiKey:
     Type: String
     NoEcho: true
     Default: ''
-    Description: Fallback verifier key. Pass with --parameter-overrides; never save it in samconfig.toml. Empty skips Nemotron.
-  NvidiaModelId:
-    Type: String
-    Default: ''
-    Description: Nemotron vision model ID confirmed by cloud/nim_probe.py. Empty skips Nemotron.
-  NimBaseUrl:
-    Type: String
-    Default: https://integrate.api.nvidia.com/v1
-    AllowedPattern: '^https://[^\s]+$'
+    Description: Optional bearer token for the vision server.
   ConfidenceThreshold:
     Type: Number
     Default: 0.6
@@ -95,18 +86,14 @@ Resources:
       CodeUri: verify/
       Handler: app.lambda_handler
       Runtime: python3.13
-      # Worst case: Claude, then Nemotron, then Rekognition.
       Timeout: 90
       MemorySize: 512
       Environment:
         Variables:
           TABLE: !Ref EventsTable
           TOPIC_ARN: !Ref AlertsTopic
-          BEDROCK_REGION: !Ref AWS::Region
-          MODEL_ID: !Ref BedrockModelId
-          NVIDIA_API_KEY: !Ref NvidiaApiKey
-          NVIDIA_MODEL_ID: !Ref NvidiaModelId
-          NIM_BASE_URL: !Ref NimBaseUrl
+          VISION_BASE_URL: !Ref VisionBaseUrl
+          VISION_API_KEY: !Ref VisionApiKey
           CONF_THRESHOLD: !Ref ConfidenceThreshold
           IOT_ENDPOINT: !Ref IotEndpoint
           BUCKET: !Sub 'burnwatch-frames-${AWS::AccountId}-${AWS::Region}'
@@ -129,16 +116,6 @@ Resources:
               Effect: Allow
               Action: iot:Publish
               Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/burnwatch/*/verdict'
-            - Sid: FallbackImageLabels
-              Effect: Allow
-              Action: rekognition:DetectLabels
-              Resource: '*'
-            - Sid: InvokeClaudeOnMantle
-              Effect: Allow
-              # AnthropicBedrockMantle -> bedrock-mantle.<region>.api.aws/anthropic/v1/messages.
-              # Resource-level ARN format for this action is not yet verified, hence '*'.
-              Action: bedrock-mantle:CreateInference
-              Resource: '*'
       Events:
         FrameCreated:
           Type: S3

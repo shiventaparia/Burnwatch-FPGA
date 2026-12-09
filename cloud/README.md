@@ -1,6 +1,6 @@
 # BurnWatch AWS setup (P4 scaffolding)
 
-All resources run in `ap-south-1`, Bedrock included. The intended verifier is Claude on Bedrock, with an NVIDIA Nemotron fallback and Rekognition as the last resort. See [runtime instructions](../START-HERE.md) for the uploader and verification path.
+AWS delivery resources run in ap-south-1. A separate Qwen vision server verifies suspect frames.
 
 ## Review checkpoint
 
@@ -14,23 +14,21 @@ before deployment or credential provisioning. The exact policies are in
 | Verifier Lambda | `dynamodb:PutItem` | `burnwatch-events` |
 | Verifier Lambda | `sns:Publish` | `burnwatch-alerts` |
 | Verifier Lambda | `iot:Publish` | `burnwatch/*/verdict` in this account/region |
-| Verifier Lambda | `bedrock-mantle:CreateInference` | `*` (resource-level ARN format not yet verified; tighten after review) |
-| Verifier Lambda | `rekognition:DetectLabels` | `*` (the API has no resource-level scope) |
 | Verifier Lambda | CloudWatch log creation/writes | SAM's generated basic execution role |
 | IoT certificate | `iot:Connect` | `client/burnwatch-*` |
 | IoT certificate | `iot:Publish`, `iot:Receive` | `topic/burnwatch/*` |
 | IoT certificate | `iot:Subscribe` | `topicfilter/burnwatch/*` |
 | IAM user `burnwatch-device` | `s3:PutObject` only | Stack bucket's `frames/*` |
 
-The verifier calls Claude through the anthropic SDK's `AnthropicBedrockMantle`
-client, which signs requests to `https://bedrock-mantle.ap-south-1.api.aws/anthropic/v1/messages`.
-That endpoint authorizes **`bedrock-mantle:CreateInference`**
-([Claude in Amazon Bedrock](https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock),
-[AWS bedrock-mantle permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html)).
-`ap-south-1` is served with global routing. The default model is
-`anthropic.claude-haiku-5-5`; enable it under Bedrock → Model access before
-deploying. The Nemotron fallback is plain HTTPS to NVIDIA and needs no IAM; leave
-`NvidiaApiKey`/`NvidiaModelId` empty to skip it.
+## Vision model server
+
+On a GPU host with vLLM installed, run:
+
+~~~sh
+vllm serve Qwen/Qwen2.5-VL-7B-Instruct
+~~~
+
+Expose its OpenAI-compatible /v1 endpoint over authenticated HTTPS reachable from Lambda. Configure VisionBaseUrl and the matching VisionApiKey during deployment. The server runs the model. Lambda sends the JPEG and region coordinates, validates the JSON response and records the model ID on each verdict. A failed inference raises an error before any verdict or alert is published.
 
 **The saved IAM user key is a hackathon shortcut.** Production should use the
 IoT credentials provider with a role alias for temporary upload credentials.
@@ -84,13 +82,7 @@ sam build --template-file cloud/template.yaml
 sam deploy --guided --region ap-south-1
 ```
 
-For guided deployment use stack name `burnwatch`, region `ap-south-1`, your
-`AlertEmail`, model ID `anthropic.claude-haiku-5-5`, confidence threshold `0.6`,
-and the ATS hostname printed above as `IotEndpoint`. Leave `NvidiaApiKey` empty
-in the guided prompt (and decline saving it); pass it only on the command line,
-`sam deploy --parameter-overrides NvidiaApiKey=... NvidiaModelId=...`, so it never
-lands in `samconfig.toml`. Allow SAM to create the Lambda IAM role
-(`CAPABILITY_IAM`), review the changeset, then save configuration for later runs.
+During guided deployment set AlertEmail, IotEndpoint, VisionBaseUrl and the confidence threshold. Supply the vision server token privately and keep it out of saved configuration and source control.
 Subsequent deployments use `sam build --template-file cloud/template.yaml`
 followed by `sam deploy --region ap-south-1`.
 
@@ -144,4 +136,4 @@ does not mean that email delivery is ready.
    `verdict`. Only `frames/*.jpg` uploads trigger verification; the MQTT event
    message itself does not invoke Lambda.
 
-The smoke test checks real MQTT delivery only. SNS email, Claude/Nemotron verification, DynamoDB persistence, S3-triggered Lambda execution and verdict return remain unverified until the verifier and device runtime are implemented.
+The smoke test checks real MQTT delivery only. SNS email, Qwen verification, DynamoDB persistence, S3-triggered Lambda execution and verdict return remain unverified until tested on a deployed stack.

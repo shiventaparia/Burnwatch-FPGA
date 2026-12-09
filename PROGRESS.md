@@ -1,5 +1,7 @@
 # BurnWatch progress (agents keep this file up to date)
 
+> Historical project record. The current verifier uses Qwen2.5-VL-7B-Instruct. Follow [cloud setup](cloud/README.md) for inference and deployment.
+
 ## "continue" protocol
 
 When the user says **continue** (or next / resume / go on), do this and nothing else first:

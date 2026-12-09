@@ -29,32 +29,18 @@ def check_images(jpeg, camera, bbox, time_ist):
               f"confidence (probability of smoke), likely_source (one of {SOURCES}), evidence "
               "(one sentence describing visible evidence), complaint_text (empty unless open "
               "burning of waste or biomass is visible; then draft a factual report without assigning blame).")
-    if os.getenv("MODEL_ID"):
-        try:
-            from anthropic import AnthropicBedrockMantle
-            client = AnthropicBedrockMantle(aws_region=os.environ["BEDROCK_REGION"], timeout=20, max_retries=0)
-            result = client.messages.create(model=os.environ["MODEL_ID"], max_tokens=2048,
-                output_config={"effort":"low"}, messages=[{"role":"user","content":[
-                    {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":data}},
-                    {"type":"text","text":prompt}]}])
-            if result.stop_reason != "end_turn":
-                raise ValueError("Incomplete response")
-            return "claude", parse(next(b.text for b in result.content if b.type == "text"))
-        except Exception as exc:
-            print("Bedrock verification failed:", type(exc).__name__)
-    if os.getenv("NVIDIA_MODEL_ID") and os.getenv("NVIDIA_API_KEY"):
-        try:
-            payload = {"model":os.environ["NVIDIA_MODEL_ID"], "temperature":0, "max_tokens":1024,
-                       "messages":[{"role":"user","content":[{"type":"image_url","image_url":{
-                           "url":"data:image/jpeg;base64,"+data}},{"type":"text","text":prompt}]}]}
-            url = os.environ["NIM_BASE_URL"].rstrip("/")+"/chat/completions"
-            req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={
-                "Content-Type":"application/json","Authorization":"Bearer "+os.environ["NVIDIA_API_KEY"]})
-            with urllib.request.urlopen(req, timeout=20) as response:
-                choice = json.load(response)["choices"][0]
-            if choice["finish_reason"] != "stop":
-                raise ValueError("Incomplete response")
-            return "nemotron", parse(choice["message"]["content"])
-        except Exception as exc:
-            print("NVIDIA verification failed:", type(exc).__name__)
-    return None
+    model = "Qwen/Qwen2.5-VL-7B-Instruct"
+    payload = {"model": model, "temperature": 0, "max_tokens": 1024,
+               "messages": [{"role": "user", "content": [
+                   {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + data}},
+                   {"type": "text", "text": prompt}]}]}
+    headers = {"Content-Type": "application/json"}
+    if os.getenv("VISION_API_KEY"):
+        headers["Authorization"] = "Bearer " + os.environ["VISION_API_KEY"]
+    endpoint = os.environ["VISION_BASE_URL"].rstrip("/") + "/chat/completions"
+    request = urllib.request.Request(endpoint, data=json.dumps(payload).encode(), headers=headers)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        choice = json.load(response)["choices"][0]
+    if choice["finish_reason"] != "stop":
+        raise ValueError("Incomplete vision response")
+    return model, parse(choice["message"]["content"])
