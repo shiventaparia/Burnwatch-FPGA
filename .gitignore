@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets: never committed
+.env
+*.pem
+*.key
+*.crt
+device/certs/
+
+# Big or regenerated test data
+testdata/clips/
+testdata/golden/
+*.npy
+
+# Device runtime output
+queue/
+recordings/
+/frames/
+
+# AWS SAM
+.aws-sam/
+samconfig.toml
+samconfig.toml.bak
+
+# Vivado / Vitis HLS build outputs
+*.jou
+*.log
+*.str
+.Xil/
+hls/proj*/
+hls/build/
+hls/reports/csim_last.txt
+vivado/proj*/
+*.runs/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.sim/
+*.gen/
+
+# Keep the final overlays trackable
+!overlays/*.bit
+!overlays/*.hwh
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+/runs/
+/overlays/build/

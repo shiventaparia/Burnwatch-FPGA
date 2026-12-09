@@ -1,0 +1,66 @@
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+from burnwatch import Tracker
+from cloud.verify import app
+
+
+def test_static_region_does_not_trigger_but_rising_region_does():
+    tracker = Tracker()
+    scores = np.zeros((45, 80), dtype=np.uint8)
+    scores[20:25, 20:25] = 255
+    for t in range(10):
+        assert tracker.step(scores, 40, t) is None
+    scores[19, 20:25] = 255
+    assert tracker.step(scores, 40, 10)[0] == (20, 19, 25, 25)
+
+
+def test_cloud_event_to_notification(monkeypatch):
+    for k, v in dict(TABLE="events", CONF_THRESHOLD="0.6", TOPIC_ARN="alerts", IOT_ENDPOINT="endpoint").items():
+        monkeypatch.setenv(k, v)
+    service = {name: MagicMock() for name in ("s3", "iot-data", "rekognition", "sns")}
+    service["s3"].head_object.return_value = {"Metadata": dict(camera="gate", ts="12", score="0.8",
+                                                               tiles="4", bbox="[0,0,32,32]")}
+    service["rekognition"].detect_labels.return_value = {"Labels": [{"Name": "Smoke", "Confidence": 88}]}
+    record = dict(eventTime="2026-10-10T00:00:00Z", s3={"bucket":{"name":"frames"},
+                                                          "object":{"key":"frames/gate/12.jpg"}})
+    with patch.object(app.boto3, "client", side_effect=lambda name, **kw: service[name]), patch.object(app.boto3, "resource") as resource:
+        assert app.lambda_handler({"Records":[record]}, None) == {"processed": 1}
+        item = resource.return_value.Table.return_value.put_item.call_args.kwargs["Item"]
+        assert item["state"] == "CONFIRMED"
+        service["sns"].publish.assert_called_once()
+        service["iot-data"].publish.assert_called_once()
+    assert app.classify([], .6)["state"] == "REJECTED"
+
+def test_vision_schema_and_fenced_json():
+    import json
+    import pytest
+    from cloud.verify.vision import parse
+    result = dict(is_smoke=True, confidence=0.7, likely_source="unclear",
+                  evidence="A plume is visible.", complaint_text="")
+    assert parse("<think>analysis</think>" + chr(96)*3+"json\n"+json.dumps(result)+"\n"+chr(96)*3) == result
+    with pytest.raises(ValueError):
+        parse(json.dumps(dict(result, confidence=3)))
+
+
+def test_pl_driver_buffer_order_and_offsets():
+    from device.pl_engine import PlEngine
+
+    class Buffer(np.ndarray):
+        def flush(self):
+            self.flushed = True
+
+        def invalidate(self):
+            self.invalidated = True
+
+    engine = PlEngine.__new__(PlEngine)
+    engine.ip = MagicMock()
+    engine.frame = np.zeros(1, "uint32").view(Buffer)
+    engine.scores = np.full((45, 80), 7, "uint8").view(Buffer)
+    engine.reset_pending = True
+    engine.ip.read.side_effect = lambda offset: {0:2, 0x80:1, 0x90:123}[offset]
+    scores, gate, changed = engine.step(np.array([[[1,2,3]]], dtype="uint8"))
+    assert engine.frame[0] == 0x030201 and engine.frame.flushed
+    assert engine.scores.invalidated and gate and changed == 123 and np.all(scores == 7)
+    assert not engine.active and not engine.reset_pending
