@@ -102,6 +102,29 @@ module tb_tile_engine;
         end
     endtask
 
+    // Interrupt a real frame with work in flight. The next golden frame
+    // deliberately omits soft reset to test the hard-reset baseline path.
+    task automatic abort_frame(input integer clocks, input bit expect_burst);
+        begin
+            @(negedge ap_clk);
+            reset=0; update_this_frame=1; ap_start=1;
+            @(negedge ap_clk);
+            ap_start=0;
+            repeat(clocks) @(negedge ap_clk);
+            if (ap_idle !== 1'b0 || scores_valid !== expect_burst)
+                $fatal(1,"Reset probe missed intended processing phase");
+            ap_rst_n=0;
+            repeat(2) @(negedge ap_clk);
+            ap_rst_n=1;
+            repeat(10) begin
+                @(negedge ap_clk);
+                if ({ap_idle,ap_done,scores_valid,gate_out,changed_out,frame_count}
+                    !== {1'b1,47'd0}) $fatal(1,"Output leaked after reset");
+            end
+            $display("PASS reset recovery clocks=%0d burst=%0d",clocks,expect_burst);
+        end
+    endtask
+
     task automatic run_set(input string set_name);
         integer frames, expectation_fd, fd, status, n, i, expected_no;
         integer expected_reset, expected_update, expected_gate, expected_changed;
@@ -136,16 +159,22 @@ module tb_tile_engine;
                 if(status!=NT) $fatal(1,"Wrong score file size");
                 filename=$sformatf("%s/state_%04d.bin",set_dir,n);
                 fd=$fopen(filename,"rb"); have_state=(fd!=0);
+`ifdef BW_EXTENDED
+                if(!have_state) $fatal(1,"Missing extended state file %s",filename);
+`endif
                 if(have_state) begin
                     status=$fread(expected_state,fd); $fclose(fd);
                     if(status!=21601) $fatal(1,"Wrong state file size");
                 end
                 frame_data=pixel_word(integer'(frame_addr));
+                if(n==0 && set_name=="synthetic") abort_frame(25037,1'b0);
+                if(n==0 && set_name=="synthetic-u3") abort_frame(PIXELS+101,1'b1);
                 @(negedge ap_clk);
                 if(!ap_idle) $fatal(1,"Core not idle before frame");
                 for(i=0;i<NT;i=i+1) seen[i]=0;
                 received=0; current_cycles=0;
                 reset=expected_reset[0]; update_this_frame=expected_update[0];
+                if(n==0 && (set_name=="synthetic" || set_name=="synthetic-u3")) reset=0;
                 active=1; ap_start=1;
                 @(negedge ap_clk); ap_start=0;
                 wait(ap_done===1'b1);
