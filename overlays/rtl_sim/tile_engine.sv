@@ -138,8 +138,17 @@ module tile_engine (
     wire [3:0] k = prev_gate ? fast_q : slow_q;
     wire [16:0] rounding = (17'd1 << k) >> 1;
     logic signed [17:0] de, dy, ds;
-    logic signed [17:0] step_e, step_y, step_s;
+    logic [15:0] step_e, step_y, step_s;
     logic [15:0] next_e, next_y, next_s;
+    // Shift signed deltas at full precision. Only the low 16 bits are
+    // needed for addition modulo 2^16 into an unsigned Q8 baseline.
+    function automatic [15:0] ema_step(input signed [17:0] delta, input [3:0] shift);
+        logic signed [17:0] shifted_delta;
+        begin
+            shifted_delta = delta >>> shift;
+            ema_step = shifted_delta[15:0];
+        end
+    endfunction
     function automatic [15:0] distance16(input [15:0] a,b);
         distance16 = a >= b ? a-b : b-a;
     endfunction
@@ -223,16 +232,16 @@ module tile_engine (
                 MULTIPLY: begin
                     edge_product <= {8'b0,edge_q} * edge_drop;
                     grey_product <= {8'b0,grey_q} * grey_shift;
-                    step_e <= de >>> k;
-                    step_y <= dy >>> k;
-                    step_s <= ds >>> k;
+                    step_e <= ema_step(de, k);
+                    step_y <= ema_step(dy, k);
+                    step_s <= ema_step(ds, k);
                     phase <= COMBINE;
                 end
                 COMBINE: begin
                     combined <= {1'b0,edge_product} + {1'b0,grey_product};
-                    next_e <= old_e + step_e[15:0];
-                    next_y <= old_y + step_y[15:0];
-                    next_s <= old_s + step_s[15:0];
+                    next_e <= old_e + step_e;
+                    next_y <= old_y + step_y;
+                    next_s <= old_s + step_s;
                     phase <= SHIFT;
                 end
                 SHIFT: begin

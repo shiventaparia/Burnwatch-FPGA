@@ -1,13 +1,20 @@
 # Standalone module-analysis flow supported by Vivado UG905.
 # No package pin mapping, bitstream, or full-system implementation is performed.
-if {$argc != 1} { error "Usage: vivado -mode batch -source implement_core_ooc.tcl -tclargs <project.xpr>" }
-set project_file [file normalize [lindex $argv 0]]
-if {![file exists $project_file]} { error "Project file does not exist" }
-set root [file dirname $project_file]
-set results [file join $root core_ooc_results]
-set rtl [file join $root [file rootname [file tail $project_file]].srcs sources_1 new tile_engine.sv]
+if {$argc == 0} {
+    set rtl [file join [file dirname [file normalize [info script]]] tile_engine.sv]
+    set results [file normalize runs/rtl/ooc]
+} elseif {$argc == 1} {
+    set project_file [file normalize [lindex $argv 0]]
+    if {![file exists $project_file]} { error "Project file does not exist" }
+    set root [file dirname $project_file]
+    set results [file join $root core_ooc_results]
+    set rtl [file join $root [file rootname [file tail $project_file]].srcs sources_1 new tile_engine.sv]
+} else {
+    error "Expected zero arguments or an installed .xpr path"
+}
 if {![file exists $rtl]} { error "Scoring RTL does not exist: $rtl" }
 file mkdir $results
+file delete -force [file join $results result.txt]
 create_project -in_memory -part xc7z020clg400-1
 read_verilog -sv [list $rtl]
 synth_design -top tile_engine -part xc7z020clg400-1 -mode out_of_context
@@ -25,12 +32,18 @@ report_timing_summary -report_unconstrained -file [file join $results timing_sum
 report_route_status -file [file join $results route_status.rpt]
 report_drc -file [file join $results drc.rpt]
 write_checkpoint -force [file join $results tile_engine_core_routed.dcp]
+foreach type {max min} {
+    set path [get_timing_paths -delay_type $type -max_paths 1 -from [get_clocks ap_clk] -to [get_clocks ap_clk]]
+    if {[llength $path] != 1} { error "No internal $type path" }
+    set slack($type) [get_property SLACK $path]
+    if {![string is double -strict $slack($type)] || $slack($type) < 0.0} {
+        error "Internal $type slack failed: $slack($type) ns"
+    }
+}
 set fp [open [file join $results result.txt] w]
-puts $fp "BURNWATCH CORE OOC ROUTING COMPLETE"
-puts $fp "Target device: xc7z020clg400-1; clock constraint: 10 ns"
-puts $fp "Parent clock source assumption: BUFGCTRL_X0Y0"
-puts $fp "Scoring RTL unchanged; module boundary routes and board pinout are not validated"
-puts $fp "Timing closure must be assessed in timing_summary.rpt; no bitstream or board test"
+puts $fp "BURNWATCH CORE OOC 10 ns internal setup and hold PASS"
+puts $fp "WNS $slack(max) ns, WHS $slack(min) ns"
+puts $fp "Check pulse width, routing and DRC separately. Boundary timing excluded."
 close $fp
-puts "BURNWATCH CORE OOC ROUTING COMPLETE: $results"
+puts "BURNWATCH CORE OOC: $results"
 close_project
