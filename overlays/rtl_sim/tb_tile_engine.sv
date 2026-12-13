@@ -50,7 +50,10 @@ module tb_tile_engine;
         if (active) begin
             current_cycles = current_cycles + 1;
             if (current_cycles > 2000000) $fatal(1, "Frame watchdog expired");
+            if (received > 0 && received < NT && scores_valid !== 1'b1)
+                mismatch("bubble in the 3600-clock score burst");
             if (scores_valid) begin
+                if (scores_addr !== received[11:0]) mismatch("out-of-order tile address");
                 if (integer'(scores_addr) >= NT) mismatch("score address outside 45x80 grid");
                 else begin
                     if (seen[scores_addr]) mismatch("duplicate tile score");
@@ -147,6 +150,9 @@ module tb_tile_engine;
                 @(negedge ap_clk); ap_start=0;
                 wait(ap_done===1'b1);
                 @(negedge ap_clk); active=0;
+                // Start + raster + drain + one issue per tile + pipeline tail + done.
+                if(current_cycles != 1 + PIXELS + 9 + NT + 6 + 1)
+                    mismatch($sformatf("unexpected latency %0d", current_cycles));
                 if(received!=NT) mismatch($sformatf("expected 3600 scores, received %0d",received));
                 for(i=0;i<NT;i=i+1) if(!seen[i]) mismatch($sformatf("missing tile %0d",i));
                 if(gate_out !== (expected_gate!=0)) mismatch("gate differs from golden");
