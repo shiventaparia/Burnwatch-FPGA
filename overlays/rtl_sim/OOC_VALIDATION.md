@@ -4,40 +4,43 @@ Vivado 2022.2 closed internal timing after routing on xc7z020clg400-1
 with the original 10.000 ns clock and BUFGCTRL_X0Y0 parent clock assumption.
 The run used no false paths, multicycle exceptions or clock relaxation.
 
-| Metric | [Earlier core](https://github.com/shiventaparia/Burnwatch-FPGA/blob/af8d6b8bca062af38feb44066862fdf7bbbb2ded/overlays/rtl_sim/OOC_VALIDATION.md) | Pipelined core |
+| Metric | [Previous core](https://github.com/shiventaparia/Burnwatch-FPGA/blob/388cee8e32700033020428417fc952c7bcc75c86/overlays/rtl_sim/OOC_VALIDATION.md) | Burst scoring |
 |---|---:|---:|
-| Vivado | 2022.1 | 2022.2 |
-| Setup WNS | −20.092 ns | +0.527 ns |
-| Setup TNS | −311,408.031 ns | 0 ns |
-| Failing setup endpoints | 52,834 | 0 |
-| Hold WHS | +0.008 ns | +0.054 ns |
+| Vivado | 2022.2 | 2022.2 |
+| Setup WNS | +0.527 ns | +0.964 ns |
+| Setup TNS | 0 ns | 0 ns |
+| Failing setup endpoints | 0 | 0 |
+| Hold WHS | +0.054 ns | +0.028 ns |
 | Failing hold endpoints | 0 | 0 |
-| Worst setup logic levels | 33 | 11 |
-| Slice LUTs | 12,708 | 1,250 |
-| Flip-flops | 1,005 | 792 |
-| BRAM tiles | 0 | 18.5 |
-| DSPs | 7 | 2 |
-| Max simulated cycles per frame | 928,802 | 950,411 |
+| Worst setup logic levels | 11 | 8 |
+| Slice LUTs | 1,250 | 1,102 |
+| Flip-flops | 792 | 991 |
+| BRAM tiles | 18.5 | 12.5 |
+| DSPs | 2 | 2 |
+| Tile output interval | 7 clocks | 1 clock |
+| Max simulated cycles per frame | 950,411 | 925,217 |
 
-All 1,923 routable nets were fully routed with zero routing errors.
+All 1,918 routable nets were fully routed with zero routing errors.
 Vivado reported zero unconstrained internal endpoints, zero total hold
-violation and +3.750 ns worst pulse-width slack.
+violation and +3.750 ns worst pulse-width slack. The worst setup path
+runs from the second line buffer to the horizontal Sobel gradient register
+with 8.797 ns data delay. Hold slack remains positive with less margin.
+Check both setup and hold again after integration.
 
-The previous critical path crossed baseline memory, score arithmetic and
-write enable in one clock. Synchronous memories and seven cycles per tile
-separate those operations. The new worst setup path runs from the luma
-baseline RAM to the changed-tile counter enable, with 9.168 ns data delay.
-The scan still accepts one pixel per clock. The price is 21,609 additional
-cycles per frame and more block RAM.
+Each tile initializes on its first sample, saving 3,600 clocks. Overlapping
+the seven scoring stages reduces scoring to 3,606 clocks including the pipeline
+tail. This saves 25,194 clocks per frame overall (2.65%). Reading the image
+accounts for over 99% of remaining cycles. The extra pipeline registers
+cost 199 flip-flops while saving 148 LUTs and six block RAM tiles.
 
 ## Verification and reproduction
 
-[Verilator 5.054 regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49153369239) ran with
+[Verilator 5.054 regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49154354969) ran with
 `-Werror-WIDTH` and zero width diagnostics. Across 120 synthetic frames,
 432,000 scores matched the golden model. See the [per-frame log](reports/verilator_extended.txt).
 The bench also checks score address coverage, changed count, gate, frame
-count and saved baseline state when present. This is RTL simulation.
-The older XSim and synthesis reports describe the previous revision.
+count and saved baseline state. It enforces consecutive ordered outputs and exercises mid-frame reset twice. This is RTL simulation.
+The older XSim and synthesis reports describe the original pre-pipeline revision.
 
 From the repository root run the following in the appropriate environments.
 
@@ -52,8 +55,8 @@ Inspect [timing](reports/ooc_timing_summary.rpt), [routing](reports/ooc_route_st
 [utilization](reports/ooc_utilization.rpt), [DRC](reports/ooc_drc.rpt) and
 [batch result](reports/ooc_result.txt). Report headers omit local host and directory names.
 
-Source revision `0c0b284e5a7f46f48f77b24a09ea6726ceb77ffa`. SHA-256 of tile_engine.sv with LF endings
-`bfa0d518b67fde925cfc4e258401dc74302c0a3405f4eeb087fa7dede0a91411`.
+Source revision `fc4d550fba54e842f760d34ceaadadf3a9d06c9c`. SHA-256 of tile_engine.sv with LF endings
+`a2fbc652fc8a0ed21ce1be6190ff2dc2ddee3473c96fd0a65c77cff5c6fac7d2`.
 
 ## Boundary of this result
 

@@ -23,16 +23,25 @@ the edge tile. Border pixels contribute no edge energy.
 
 Each 16×16 tile accumulates at most 65,280 per channel. Three synchronous
 memories store these 16-bit totals. A bypass forwards the previous addition
-when consecutive pixels touch the same tile. A nine-cycle drain lets the last
+when consecutive pixels touch the same tile. The first contribution to each
+tile replaces its stale total. Luma and saturation start at the tile origin.
+Sobel skips the image border, so the first valid centre on each axis is
+the larger of 1 and the tile origin on that axis. A nine-cycle drain lets the last
 writes retire before scoring.
 
-For each tile the FSM reads memory, extracts Q8 features, computes differences,
+The scoring pipeline reads memory, extracts Q8 features, computes differences,
 multiplies weights, combines products, shifts and saturates, then writes back.
 A 25-bit sum holds both weighted products. The baseline path shifts signed
 18-bit deltas before retaining the low 16 bits for modular addition.
-Consume scores only when `scores_valid` is high, once every seven clocks in
-this phase. The measured bench count includes 3,600 clears, 921,600 pixels,
-9 drain clocks, 25,200 scoring clocks and 2 control clocks.
+One tile enters per clock. A six-bit valid shift register aligns writeback
+with a separate output address counter. Each baseline is read once per frame
+before that address can be overwritten. After the last read, six flush clocks
+let pending scores and baseline writes finish before the frame completes.
+
+Consume every clock with `scores_valid` high. There is no backpressure port.
+The receiver must accept 3,600 consecutive scores, starting at address zero.
+The testbench checks 925,217 clocks per frame (921,600 pixels, 9 drain clocks,
+3,600 tile reads, 6 flush clocks and 2 control clocks).
 
 ## Simulation
 
@@ -42,8 +51,12 @@ sequences with width warnings treated as errors. The third sequence overrides
 all ten tuning registers. The installed Vivado bench defaults to two sequences.
 
 The testbench loads the binary vectors and text parameters defined in
-`docs/contracts.md` section 8. It verifies score count and address uniqueness, every score,
+`docs/contracts.md` section 8. It checks address order, uninterrupted valid cycles, latency, every score,
 gate, changed, frame_count, and (when available) every baseline and prev_gate.
+The extended run requires saved state for every frame. Two extra frames
+are interrupted by hard reset during raster scan and score writeback.
+Both are followed by a golden frame with soft reset suppressed. This checks
+that reset cancels pending outputs and reinitializes baselines automatically.
 The two default sets are `synthetic` and `synthetic-u3` (update every
 third frame, resets on frames 0 and 30). A missing file, timeout, mismatch or
 incomplete score stream produces `$fatal`; passing produces `BURNWATCH RTL PASS`.
