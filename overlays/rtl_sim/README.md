@@ -1,7 +1,7 @@
 # Native RTL simulation for BurnWatch
 
 This is a standalone SystemVerilog implementation of the **scoring core** in
-`detector/golden.py` (spec v1), running directly in Vivado/XSim 2022.1. It operates
+`detector/golden.py` (spec v1), verified with Verilator. It operates
 on full 1280x720 RGB frames and emits 3,600 scores in row-major order. It retains
 per-tile Q8 baselines across calls, uses runtime scoring parameters from the
 contract's `params.txt`, and implements reset-before-score, previous-frame gate
@@ -13,18 +13,38 @@ interface. They are **not** the AXI-Lite/m_axi register and bus interface in
 contracts section 7. No shared register map or contract is changed. The planned
 P8 HLS/AXI overlay and P9 board verification remain separate work.
 
-The native datapath reads one pixel per clock, uses three rotating luma line
-buffers, and computes the previous row's Sobel edges concurrently. Borders have
-zero edge strength. Integer feature sums and Q8 baselines are scored after the
-frame. Actual clock timing and throughput still require hardware validation.
-The design contains no initial data, file I/O, delays or simulation-only golden
-calculation; those exist only in the testbench. FPGA synthesis/resource fit and
-timing closure have to be verified before making any deployment claim.
+## Data path and latency
+
+The core accepts one packed pixel per clock during the raster scan. Two
+synchronous row delays and a sliding 3×3 window produce Sobel gradients.
+An 11-bit signed gradient covers ±1,020. Its absolute values sum to at most
+2,040, so bits 10 through 3 give the edge byte. The window centre selects
+the edge tile. Border pixels contribute no edge energy.
+
+Each 16×16 tile accumulates at most 65,280 per channel. Three synchronous
+memories store these 16-bit totals. A bypass forwards the previous addition
+when consecutive pixels touch the same tile. A nine-cycle drain lets the last
+writes retire before scoring.
+
+For each tile the FSM reads memory, extracts Q8 features, computes differences,
+multiplies weights, combines products, shifts and saturates, then writes back.
+A 25-bit sum holds both weighted products. The baseline path shifts signed
+18-bit deltas before retaining the low 16 bits for modular addition.
+Consume scores only when `scores_valid` is high, once every seven clocks in
+this phase. The measured bench count includes 3,600 clears, 921,600 pixels,
+9 drain clocks, 25,200 scoring clocks and 2 control clocks.
+
+## Simulation
+
+From the repository root run `python tools/verify_rtl.py` on Linux with
+Verilator 5, make, a C++ compiler, NumPy and OpenCV. This runs three 40-frame
+sequences with width warnings treated as errors. The third sequence overrides
+all ten tuning registers. The installed Vivado bench defaults to two sequences.
 
 The testbench loads the binary vectors and text parameters defined in
-`docs/contracts.md` section 8. It verifies score count/order, every score,
+`docs/contracts.md` section 8. It verifies score count and address uniqueness, every score,
 gate, changed, frame_count, and (when available) every baseline and prev_gate.
-It exercises two 40-frame sets: `synthetic` and `synthetic-u3` (update every
+The two default sets are `synthetic` and `synthetic-u3` (update every
 third frame, resets on frames 0 and 30). A missing file, timeout, mismatch or
 incomplete score stream produces `$fatal`; passing produces `BURNWATCH RTL PASS`.
 
@@ -82,7 +102,7 @@ parameter ports are not a board pinout: physical deployment requires the planned
 AXI/PS wrapper and appropriate interface constraints. The reports must be assessed
 before claiming the complete design fits or runs at 100 MHz on the board.
 
-Synthesis results from the Vivado project are summarised in
+Historical synthesis results from the Vivado project are summarised in
 [SYNTHESIS_VALIDATION.md](SYNTHESIS_VALIDATION.md), with the raw reports in `reports/`.
 Measured core placement/routing results and remaining timing limits are in
 [OOC_VALIDATION.md](OOC_VALIDATION.md).
@@ -95,7 +115,17 @@ package pin. That cannot fit this bare top: the reported 205 unplaced ports exce
 A complete board design must connect these ports internally through the AXI/PS
 wrapper before ordinary top-level implementation can succeed.
 
-For isolated core analysis, use the documented Vivado UG905 module-analysis flow:
+From a checkout with Vivado on PATH run
+
+```sh
+vivado -mode batch -source overlays/rtl_sim/implement_core_ooc.tcl
+```
+
+This writes reports and checkpoints to `runs/rtl/ooc`. Missing internal
+paths or negative setup or hold slack fail the batch. Inspect the reports
+for pulse width, routing status and DRC findings too.
+
+Alternatively, after reinstalling current sources into a project, run
 
 ```powershell
 & "M:\amd_xilinx\Vivado\2022.1\bin\vivado.bat" -mode batch -source "M:\Vivado Projects\Burnwatch\Burnwatch\implement_core_ooc.tcl" -tclargs "M:\Vivado Projects\Burnwatch\Burnwatch\Burnwatch.xpr"
@@ -109,7 +139,7 @@ No I/O buffers, package pin constraints, bitstream or fake external tie-offs are
 added. This separate flow preserves the existing project and failed board-top
 run as evidence; it does not turn `impl_1` into a complete PYNQ overlay.
 
-Reports and reusable checkpoints are in `core_ooc_results`. Open
+With the project argument, reports and reusable checkpoints are in `core_ooc_results`. Open
 `tile_engine_core_routed.dcp` in Vivado to inspect physical placement. In the
 Vivado Tcl console use `open_checkpoint {<absolute path to that file>}` after
 closing any currently open synthesized/implemented design. The module's

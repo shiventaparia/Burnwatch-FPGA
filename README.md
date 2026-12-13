@@ -12,9 +12,13 @@ BurnWatch flags rising or spreading smoke-like regions in fixed-camera video. It
 | Sparse updates | Baseline updates every third frame and a second reset at frame 30 | 144,000 scores matched |
 | Register overrides | All ten tuning registers changed, including large weights and a different shift | 144,000 scores matched |
 
-The standalone RTL took at most **928,802 simulated clock cycles per frame** with the testbench memory interface. Verilator reported width warnings. Physical timing closure, DDR throughput and the HLS-based PYNQ overlay require separate validation. The table measures arithmetic agreement with Python. See [labelled video results](docs/test_table.md) for smoke detection performance.
+**100 MHz internal timing closed** for the [standalone core](overlays/rtl_sim/OOC_VALIDATION.md) in Vivado 2022.2 on xc7z020clg400-1. Post-route setup slack was +0.527 ns and hold slack was +0.054 ns. The pipelined core used 1,250 LUTs and 18.5 BRAM tiles. The [Verilator regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49153369239) treats width warnings as errors and recorded **950,411 simulated cycles per frame** with the testbench memory interface. Board I/O timing, DDR throughput and the separate HLS-based PYNQ overlay still need hardware validation.
+
+The table measures arithmetic agreement with Python. See [labelled video results](docs/test_table.md) for smoke detection performance.
 
 ### Reproduce the hardware checks
+
+With Vivado on PATH, run `vivado -mode batch -source overlays/rtl_sim/implement_core_ooc.tcl` from the repository root. See the [core guide](overlays/rtl_sim/README.md) for reports and checkpoints.
 
 On Linux with Python, NumPy, OpenCV, Verilator 5, make and a C++ toolchain, run the following from the repository root. The regression generates about 450 MB of vectors under runs/rtl and fails on any mismatch.
 

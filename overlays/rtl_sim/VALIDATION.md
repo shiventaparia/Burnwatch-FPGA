@@ -1,5 +1,7 @@
 # RTL-SIM validation
 
+> Historical pre-pipeline result. See [current core verification](OOC_VALIDATION.md).
+
 Verified 10 Oct 2026 23:49 IST with Vivado/XSim 2022.1.
 
 ```text

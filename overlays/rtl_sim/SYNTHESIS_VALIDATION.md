@@ -1,5 +1,7 @@
 # Native RTL synthesis verification
 
+> Historical pre-pipeline result. See [current core verification](OOC_VALIDATION.md).
+
 Verified 11 Oct 2026 00:20 IST using Vivado 2022.1, target xc7z020clg400-1.
 
 The reported Common 17-165 error occurred before synth_design, in an unquoted incremental-checkpoint path containing spaces. AUTO_INCREMENTAL_CHECKPOINT is now false and INCREMENTAL_CHECKPOINT is empty. The failed run was reset, a 10 ns ap_clk constraint was added, and synth_1 completed successfully. No scoring RTL changes were made; its SHA256 remains 0737cbfa8327c50dcb165c599a0e130f16bf1f5b7eda0607b421230c1082346f.
