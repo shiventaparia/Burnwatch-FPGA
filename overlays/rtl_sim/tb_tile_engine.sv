@@ -37,7 +37,7 @@ module tb_tile_engine;
     endfunction
     // File loads explicitly refresh frame_data. Avoid sensitivity to a 3.7 MB
     // array; the harness models the combinational memory port at each address.
-    always @(frame_addr) frame_data = pixel_word(frame_addr);
+    always @(frame_addr) frame_data = pixel_word(integer'(frame_addr));
 
     task automatic mismatch(input string message_text);
         begin
@@ -51,13 +51,13 @@ module tb_tile_engine;
             current_cycles = current_cycles + 1;
             if (current_cycles > 2000000) $fatal(1, "Frame watchdog expired");
             if (scores_valid) begin
-                if (scores_addr >= NT) mismatch("score address outside 45x80 grid");
+                if (integer'(scores_addr) >= NT) mismatch("score address outside 45x80 grid");
                 else begin
                     if (seen[scores_addr]) mismatch("duplicate tile score");
                     seen[scores_addr] = 1;
                     if (scores !== expected_scores[scores_addr])
                         mismatch($sformatf("tile=(%0d,%0d) expected=%0d got=%0d",
-                            scores_addr/80, scores_addr%80, expected_scores[scores_addr], scores));
+                            integer'(scores_addr)/80, integer'(scores_addr)%80, expected_scores[scores_addr], scores));
                 end
                 received = received + 1;
             end
@@ -69,7 +69,7 @@ module tb_tile_engine;
         string line, key;
         begin
             fd = $fopen({set_dir,"/params.txt"}, "r");
-            if (!fd) $fatal(1,"Cannot open %s/params.txt",set_dir);
+            if (fd == 0) $fatal(1,"Cannot open %s/params.txt",set_dir);
             frames=0; fields_seen=0;
             while (!$feof(fd)) begin
                 status=$fgets(line,fd);
@@ -80,16 +80,17 @@ module tb_tile_engine;
                         "IMG_H": if(value!=720) $fatal(1,"Expected 720 rows");
                         "TILE": if(value!=16) $fatal(1,"Expected 16x16 tiles");
                         "FRAMES": frames=value;
-                        "K_SLOW": begin k_slow=value; fields_seen=fields_seen|1; end
-                        "K_FAST": begin k_fast=value; fields_seen=fields_seen|2; end
-                        "W_EDGE": begin w_edge=value; fields_seen=fields_seen|4; end
-                        "W_GREY": begin w_grey=value; fields_seen=fields_seen|8; end
-                        "SCORE_SHIFT": begin score_shift=value; fields_seen=fields_seen|16; end
-                        "T_FLAG": begin t_flag=value; fields_seen=fields_seen|32; end
-                        "SAT_MAX": begin sat_max=value; fields_seen=fields_seen|64; end
-                        "SAT_TOL": begin sat_tol=value; fields_seen=fields_seen|128; end
-                        "T_GLOBAL": begin t_global=value; fields_seen=fields_seen|256; end
-                        "GATE_TILES": begin gate_tiles=value; fields_seen=fields_seen|512; end
+                        "K_SLOW": begin k_slow=value[3:0]; fields_seen=fields_seen|1; end
+                        "K_FAST": begin k_fast=value[3:0]; fields_seen=fields_seen|2; end
+                        "W_EDGE": begin w_edge=value[7:0]; fields_seen=fields_seen|4; end
+                        "W_GREY": begin w_grey=value[7:0]; fields_seen=fields_seen|8; end
+                        "SCORE_SHIFT": begin score_shift=value[4:0]; fields_seen=fields_seen|16; end
+                        "T_FLAG": begin t_flag=value[7:0]; fields_seen=fields_seen|32; end
+                        "SAT_MAX": begin sat_max=value[7:0]; fields_seen=fields_seen|64; end
+                        "SAT_TOL": begin sat_tol=value[15:0]; fields_seen=fields_seen|128; end
+                        "T_GLOBAL": begin t_global=value[15:0]; fields_seen=fields_seen|256; end
+                        "GATE_TILES": begin gate_tiles=value[11:0]; fields_seen=fields_seen|512; end
+                        default: $fatal(1,"Unknown parameter %s",key);
                     endcase
                 end
             end
@@ -108,7 +109,7 @@ module tb_tile_engine;
             current_set=set_name; set_dir={vector_root,"/",set_name};
             read_params(set_dir,frames);
             expectation_fd=$fopen({set_dir,"/expect.txt"},"r");
-            if(!expectation_fd) $fatal(1,"Cannot open expect.txt");
+            if (expectation_fd == 0) $fatal(1,"Cannot open expect.txt");
             expected_frame_count=0;
             $display("START set=%s frames=%0d geometry=1280x720",set_name,frames);
             for(n=0;n<frames;n=n+1) begin
@@ -122,12 +123,12 @@ module tb_tile_engine;
                 frame_number=n;
                 filename=$sformatf("%s/frame_%04d.bin",set_dir,n);
                 fd=$fopen(filename,"rb");
-                if(!fd) $fatal(1,"Cannot open %s",filename);
+                if (fd == 0) $fatal(1,"Cannot open %s",filename);
                 status=$fread(frame_bytes,fd); $fclose(fd);
                 if(status!=PIXELS*4) $fatal(1,"Wrong frame file size: %s",filename);
                 filename=$sformatf("%s/scores_%04d.bin",set_dir,n);
                 fd=$fopen(filename,"rb");
-                if(!fd) $fatal(1,"Cannot open %s",filename);
+                if (fd == 0) $fatal(1,"Cannot open %s",filename);
                 status=$fread(expected_scores,fd); $fclose(fd);
                 if(status!=NT) $fatal(1,"Wrong score file size");
                 filename=$sformatf("%s/state_%04d.bin",set_dir,n);
@@ -136,12 +137,12 @@ module tb_tile_engine;
                     status=$fread(expected_state,fd); $fclose(fd);
                     if(status!=21601) $fatal(1,"Wrong state file size");
                 end
-                frame_data=pixel_word(frame_addr);
+                frame_data=pixel_word(integer'(frame_addr));
                 @(negedge ap_clk);
                 if(!ap_idle) $fatal(1,"Core not idle before frame");
                 for(i=0;i<NT;i=i+1) seen[i]=0;
                 received=0; current_cycles=0;
-                reset=expected_reset; update_this_frame=expected_update;
+                reset=expected_reset[0]; update_this_frame=expected_update[0];
                 active=1; ap_start=1;
                 @(negedge ap_clk); ap_start=0;
                 wait(ap_done===1'b1);
@@ -149,20 +150,20 @@ module tb_tile_engine;
                 if(received!=NT) mismatch($sformatf("expected 3600 scores, received %0d",received));
                 for(i=0;i<NT;i=i+1) if(!seen[i]) mismatch($sformatf("missing tile %0d",i));
                 if(gate_out !== (expected_gate!=0)) mismatch("gate differs from golden");
-                if(changed_out !== 12'(expected_changed)) mismatch("changed differs from golden");
-                expected_frame_count=expected_reset ? 1 : expected_frame_count+1;
-                if(frame_count !== 32'(expected_frame_count)) mismatch("frame_count differs");
+                if(changed_out !== expected_changed[11:0]) mismatch("changed differs from golden");
+                expected_frame_count=expected_reset[0] ? 1 : expected_frame_count+1;
+                if(frame_count !== expected_frame_count[31:0]) mismatch("frame_count differs");
                 if(have_state) begin
                     for(i=0;i<NT;i=i+1) begin
                         expected_bE=integer'(expected_state[2*i])+256*integer'(expected_state[2*i+1]);
                         expected_bY=integer'(expected_state[7200+2*i])+256*integer'(expected_state[7201+2*i]);
                         expected_bS=integer'(expected_state[14400+2*i])+256*integer'(expected_state[14401+2*i]);
-                        if(dut.bE[i] !== 16'(expected_bE) || dut.bY[i] !== 16'(expected_bY) ||
-                           dut.bS[i] !== 16'(expected_bS)) mismatch($sformatf("baseline tile %0d differs",i));
+                        if(dut.bE[i] !== expected_bE[15:0] || dut.bY[i] !== expected_bY[15:0] ||
+                           dut.bS[i] !== expected_bS[15:0]) mismatch($sformatf("baseline tile %0d differs",i));
                     end
                     if(dut.prev_gate !== (expected_state[21600]!=0)) mismatch("prev_gate differs");
                 end
-                if(errors) $fatal(1,"Golden comparison failed: %0d mismatches",errors);
+                if(errors != 0) $fatal(1,"Golden comparison failed: %0d mismatches",errors);
                 if(current_cycles>maximum_cycles) maximum_cycles=current_cycles;
                 total_frames=total_frames+1; total_scores=total_scores+received;
                 $display("PASS set=%s frame=%0d scores=%0d gate=%0d changed=%0d cycles=%0d",
@@ -176,7 +177,7 @@ module tb_tile_engine;
         vector_root=`BW_VECTOR_ROOT;
         report_path=`BW_REPORT_PATH;
         report_fd=$fopen(report_path,"w");
-        if(!report_fd) $fatal(1,"Cannot create report %s",report_path);
+        if (report_fd == 0) $fatal(1,"Cannot create report %s",report_path);
         repeat(5) @(negedge ap_clk);
         ap_rst_n=1;
         run_set("synthetic");
@@ -193,4 +194,3 @@ module tb_tile_engine;
         $finish;
     end
 endmodule
-

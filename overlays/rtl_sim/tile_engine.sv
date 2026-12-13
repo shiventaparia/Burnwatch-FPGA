@@ -25,108 +25,146 @@ module tile_engine (
     output reg  [11:0] changed_out,
     output reg  [31:0] frame_count
 );
-    localparam integer W = 1280, H = 720, TX = 80, NT = 3600;
-    localparam [2:0] IDLE=0, CLEAR=1, READ_ROW=2, SCORE=4, FINISH=5;
-    reg [2:0] phase;
-    reg [10:0] col;
-    reg [9:0] row;
-    reg [11:0] tile_index;
-    reg [1:0] ring;
-    reg reset_pending, reset_frame, update_frame, prev_gate;
-    reg [3:0] slow_q, fast_q;
-    reg [7:0] edge_q, grey_q, flag_q, sat_q;
-    reg [4:0] shift_q;
-    reg [15:0] sat_tol_q, global_q;
-    reg [11:0] gate_tiles_q;
-    reg [7:0] line0 [0:W-1];
-    reg [7:0] line1 [0:W-1];
-    reg [7:0] line2 [0:W-1];
-    reg [7:0] ul, uc, ml, mc, dl, dc;
-    reg [15:0] sumE [0:NT-1];
-    reg [15:0] sumY [0:NT-1];
-    reg [15:0] sumS [0:NT-1];
-    reg [15:0] bE [0:NT-1];
-    reg [15:0] bY [0:NT-1];
-    reg [15:0] bS [0:NT-1];
-    integer red, green, blue, max_rgb, min_rgb, luminance, saturation;
-    integer ur, mr, dr, gx, gy, edge_value, input_tile, edge_tile;
-    integer xE, xY, xS, edge_drop, grey_shift, raw_score, tile_score;
-    integer baseline_distance, current_distance, deltaY, changed_next, update_k;
 
-    function automatic integer abs_i(input integer value);
-        abs_i = (value < 0) ? -value : value;
+    localparam integer W = 1280, NT = 3600;
+    typedef enum logic [3:0] {IDLE, CLEAR, PIXELS, DRAIN, FETCH, FEATURES,
+        DIFFERENCE, MULTIPLY, COMBINE, SHIFT, WRITEBACK, FINISH} phase_t;
+    phase_t phase;
+    logic [10:0] col;
+    logic [9:0] row;
+    logic [11:0] tile_index;
+    logic [3:0] drain_left;
+    logic reset_pending, reset_frame, update_frame, prev_gate;
+    logic [3:0] slow_q, fast_q;
+    logic [7:0] edge_q, grey_q, flag_q, sat_q;
+    logic [4:0] shift_q;
+    logic [15:0] sat_tol_q, global_q;
+    logic [11:0] gate_tiles_q;
+    assign ap_idle = phase == IDLE;
+    logic [19:0] pixel_index;
+    assign frame_addr = pixel_index;
+
+    // Register the RGB products before combining them into luminance.
+    wire [7:0] red = frame_data[7:0];
+    wire [7:0] green = frame_data[15:8];
+    wire [7:0] blue = frame_data[23:16];
+    logic [15:0] red_y, green_y, blue_y;
+    logic [7:0] high_rg, low_rg, blue_d;
+    logic [7:0] y, sat;
+    wire [15:0] weighted_y = red_y + green_y + blue_y;
+    logic [10:0] col_d, x;
+    logic [9:0] row_d, y_pos;
+    logic rgb_valid, pixel_valid, window_valid, grad_valid, abs_valid, edge_valid;
+    logic [7:0] line1 [0:W-1], line2 [0:W-1];
+    logic [7:0] top_right, mid_right, bottom_right;
+    logic [7:0] ul, uc, ml, mc, dl, dc;
+    logic [11:0] window_tile, grad_tile, abs_tile, edge_tile;
+    logic [10:0] window_x;
+    logic [9:0] window_y;
+    logic [10:0] gx, gy, ax, ay;
+    logic [7:0] edge_value;
+    wire [10:0] magnitude = ax + ay;
+    wire [10:0] centre_x = x - 11'd1;
+    wire [9:0] centre_y = y_pos - 10'd1;
+    function automatic [11:0] tile_at(input [9:0] r, input [10:0] c);
+        tile_at = {6'b0,r[9:4]} * 12'd80 + {5'b0,c[10:4]};
+    endfunction
+    function automatic [10:0] weighted3(input [7:0] a, b, c);
+        weighted3 = {3'b0,a} + {2'b0,b,1'b0} + {3'b0,c};
     endfunction
 
-    function automatic [15:0] update_b(input [15:0] baseline,
-                                      input integer feature, input integer k);
-        integer signed delta, result_value;
-        begin
-            delta = feature - integer'(baseline) + ((1 << k) >> 1);
-            result_value = integer'(baseline) + (delta >>> k);
-            update_b = result_value[15:0];
+    // Two synchronous row delays. Exclude borders so stale rows cannot
+    // contribute during startup. Wraparound subtraction is signed in 11 bits.
+    always_ff @(posedge ap_clk) begin
+        if (pixel_valid) begin
+            top_right <= line2[x];
+            mid_right <= line1[x];
+            bottom_right <= y;
+            line2[x] <= line1[x];
+            line1[x] <= y;
         end
-    endfunction
-
-    assign ap_idle = (phase == IDLE);
-    assign frame_addr = row * W + col;
-
-    always @* begin
-        red = {24'b0, frame_data[7:0]};
-        green = {24'b0, frame_data[15:8]};
-        blue = {24'b0, frame_data[23:16]};
-        max_rgb = red;
-        if (green > max_rgb) max_rgb = green;
-        if (blue > max_rgb) max_rgb = blue;
-        min_rgb = red;
-        if (green < min_rgb) min_rgb = green;
-        if (blue < min_rgb) min_rgb = blue;
-        luminance = (77*red + 150*green + 29*blue) >> 8;
-        saturation = max_rgb - min_rgb;
-        input_tile = (row >> 4) * TX + (col >> 4);
-        // Read the previous two rows before writing this pixel into the oldest
-        // line buffer. The new luma value supplies the bottom/right neighbour.
-        case (ring)
-            0: begin ur=line1[col]; mr=line2[col]; end
-            1: begin ur=line2[col]; mr=line0[col]; end
-            default: begin ur=line0[col]; mr=line1[col]; end
-        endcase
-        dr = luminance;
-        gx = ur + 2*mr + dr - integer'(ul) - 2*integer'(ml) - integer'(dl);
-        gy = integer'(dl) + 2*integer'(dc) + dr - integer'(ul) - 2*integer'(uc) - ur;
-        edge_value = (abs_i(gx) + abs_i(gy)) >> 3;
-        edge_tile = ((integer'(row)-1) >> 4)*TX + ((integer'(col)-1) >> 4);
-        xE = (integer'(sumE[tile_index]) >> 8) << 8;
-        xY = (integer'(sumY[tile_index]) >> 8) << 8;
-        xS = (integer'(sumS[tile_index]) >> 8) << 8;
-        edge_drop = integer'(bE[tile_index]) - xE;
-        if (edge_drop < 0) edge_drop = 0;
-        baseline_distance = abs_i(integer'(bY[tile_index]) - 32768);
-        current_distance = abs_i(xY - 32768);
-        grey_shift = baseline_distance - current_distance;
-        if (grey_shift < 0) grey_shift = 0;
-        raw_score = (integer'(edge_q)*edge_drop + integer'(grey_q)*grey_shift) >> shift_q;
-        tile_score = (raw_score > 255) ? 255 : raw_score;
-        if ((integer'(sumS[tile_index]) >> 8) > sat_q ||
-            xS > integer'(bS[tile_index]) + integer'(sat_tol_q)) tile_score = 0;
-        deltaY = abs_i(xY - integer'(bY[tile_index]));
-        changed_next = integer'(changed_out);
-        if (!reset_frame && deltaY > global_q) changed_next = changed_next + 1;
-        if (reset_frame) tile_score = 0;
-        update_k = prev_gate ? integer'(fast_q) : integer'(slow_q);
+        red_y <= 16'd77 * red;
+        green_y <= 16'd150 * green;
+        blue_y <= 16'd29 * blue;
+        high_rg <= red > green ? red : green;
+        low_rg <= red < green ? red : green;
+        blue_d <= blue;
+        y <= weighted_y[15:8];
+        sat <= (high_rg > blue_d ? high_rg : blue_d) - (low_rg < blue_d ? low_rg : blue_d);
+        col_d <= col;
+        row_d <= row;
+        x <= col_d;
+        y_pos <= row_d;
+        window_x <= x;
+        window_y <= y_pos;
+        window_tile <= tile_at(centre_y, centre_x);
+        if (window_valid) begin
+            ul <= uc; uc <= top_right;
+            ml <= mc; mc <= mid_right;
+            dl <= dc; dc <= bottom_right;
+        end
+        gx <= weighted3(top_right, mid_right, bottom_right) - weighted3(ul, ml, dl);
+        gy <= weighted3(dl, dc, bottom_right) - weighted3(ul, uc, top_right);
+        ax <= gx[10] ? -gx : gx;
+        ay <= gy[10] ? -gy : gy;
+        edge_value <= magnitude[10:3];
+        grad_tile <= window_tile;
+        abs_tile <= grad_tile;
+        edge_tile <= abs_tile;
+        rgb_valid <= ap_rst_n && phase == PIXELS;
+        pixel_valid <= ap_rst_n && rgb_valid;
+        window_valid <= ap_rst_n && pixel_valid;
+        grad_valid <= ap_rst_n && window_valid && window_x >= 2 && window_y >= 2;
+        abs_valid <= ap_rst_n && grad_valid;
+        edge_valid <= ap_rst_n && abs_valid;
     end
 
-    always @(posedge ap_clk) begin
+    wire [15:0] sumE, sumY, sumS;
+    wire [11:0] input_tile = tile_at(y_pos, x);
+    wire clear_sum = phase == CLEAR;
+    bw_tile_sum accum_e(ap_clk, ap_rst_n, clear_sum, tile_index, edge_valid, edge_tile, edge_value, sumE);
+    bw_tile_sum accum_y(ap_clk, ap_rst_n, clear_sum, tile_index, pixel_valid, input_tile, y, sumY);
+    bw_tile_sum accum_s(ap_clk, ap_rst_n, clear_sum, tile_index, pixel_valid, input_tile, sat, sumS);
+
+    // A separate scoring phase holds the address until writeback.
+    logic [15:0] bE [0:NT-1], bY [0:NT-1], bS [0:NT-1];
+    logic [15:0] old_e, old_y, old_s, xE, xY, xS;
+    logic [15:0] old_dist, new_dist, edge_drop, grey_shift;
+    logic [23:0] edge_product, grey_product;
+    logic [24:0] combined;
+    logic [7:0] tile_score;
+    logic sat_ok;
+    wire [24:0] shifted = combined >> shift_q;
+    wire [3:0] k = prev_gate ? fast_q : slow_q;
+    wire [16:0] rounding = (17'd1 << k) >> 1;
+    logic signed [17:0] de, dy, ds;
+    logic signed [17:0] step_e, step_y, step_s;
+    logic [15:0] next_e, next_y, next_s;
+    function automatic [15:0] distance16(input [15:0] a,b);
+        distance16 = a >= b ? a-b : b-a;
+    endfunction
+    function automatic signed [17:0] rounded_delta(input [15:0] feature, baseline, input [16:0] bias);
+        rounded_delta = $signed({2'b0,feature}) - $signed({2'b0,baseline}) + $signed({1'b0,bias});
+    endfunction
+
+    always_ff @(posedge ap_clk) begin
+        old_e <= bE[tile_index];
+        old_y <= bY[tile_index];
+        old_s <= bS[tile_index];
+        if (phase == WRITEBACK && (reset_frame || (update_frame && (prev_gate || tile_score < flag_q)))) begin
+            bE[tile_index] <= reset_frame ? xE : next_e;
+            bY[tile_index] <= reset_frame ? xY : next_y;
+            bS[tile_index] <= reset_frame ? xS : next_s;
+        end
+    end
+
+    always_ff @(posedge ap_clk) begin
         if (!ap_rst_n) begin
             phase <= IDLE;
-            col <= 0; row <= 0; ring <= 0; tile_index <= 0;
-            reset_pending <= 1; reset_frame <= 0; update_frame <= 0;
-            prev_gate <= 0; ap_done <= 0; gate_out <= 0;
+            col <= 0; row <= 0; pixel_index <= 0; tile_index <= 0;
+            reset_pending <= 1; prev_gate <= 0; ap_done <= 0; gate_out <= 0;
             changed_out <= 0; frame_count <= 0;
             scores <= 0; scores_addr <= 0; scores_valid <= 0;
-            ul <= 0; uc <= 0; ml <= 0; mc <= 0; dl <= 0; dc <= 0;
-            slow_q <= 0; fast_q <= 0; edge_q <= 0; grey_q <= 0;
-            flag_q <= 0; sat_q <= 0; shift_q <= 0;
-            sat_tol_q <= 0; global_q <= 0; gate_tiles_q <= 0;
         end else begin
             ap_done <= 0;
             scores_valid <= 0;
@@ -135,75 +173,118 @@ module tile_engine (
                     reset_frame <= reset | reset_pending;
                     update_frame <= update_this_frame;
                     slow_q <= k_slow; fast_q <= k_fast;
-                    edge_q <= w_edge; grey_q <= w_grey;
-                    flag_q <= t_flag; sat_q <= sat_max; shift_q <= score_shift;
-                    sat_tol_q <= sat_tol; global_q <= t_global; gate_tiles_q <= gate_tiles;
-                    tile_index <= 0; row <= 0; col <= 0; ring <= 0;
-                    ul <= 0; uc <= 0; ml <= 0; mc <= 0; dl <= 0; dc <= 0;
+                    edge_q <= w_edge; grey_q <= w_grey; flag_q <= t_flag; sat_q <= sat_max;
+                    shift_q <= score_shift; sat_tol_q <= sat_tol; global_q <= t_global;
+                    gate_tiles_q <= gate_tiles;
+                    tile_index <= 0; row <= 0; col <= 0; pixel_index <= 0;
                     changed_out <= 0; gate_out <= 0;
                     phase <= CLEAR;
                 end
                 CLEAR: begin
-                    sumE[tile_index] <= 0;
-                    sumY[tile_index] <= 0;
-                    sumS[tile_index] <= 0;
-                    if (tile_index == NT-1) begin
+                    if (tile_index == 12'd3599) begin
                         tile_index <= 0;
-                        phase <= READ_ROW;
-                    end else tile_index <= tile_index + 1;
+                        phase <= PIXELS;
+                    end else tile_index <= tile_index + 1'b1;
                 end
-                READ_ROW: begin
-                    case (ring)
-                        0: line0[col] <= luminance[7:0];
-                        1: line1[col] <= luminance[7:0];
-                        default: line2[col] <= luminance[7:0];
-                    endcase
-                    sumY[input_tile] <= sumY[input_tile] + luminance;
-                    sumS[input_tile] <= sumS[input_tile] + saturation;
-                    ul <= uc; uc <= ur[7:0];
-                    ml <= mc; mc <= mr[7:0];
-                    dl <= dc; dc <= dr[7:0];
-                    // The edge belongs to (row-1,col-1), not to this pixel's tile.
-                    // Only interior pixels contribute; the image border is zero.
-                    if (row >= 2 && col >= 2)
-                        sumE[edge_tile] <= sumE[edge_tile] + edge_value;
-                    if (col == W-1) begin
+                PIXELS: begin
+                    if (pixel_index != 20'd921599) pixel_index <= pixel_index + 1'b1;
+                    if (col == 11'd1279) begin
                         col <= 0;
-                        ul <= 0; uc <= 0; ml <= 0; mc <= 0; dl <= 0; dc <= 0;
-                        if (row == H-1) begin
-                            tile_index <= 0;
-                            phase <= SCORE;
-                        end else begin
-                            row <= row + 1;
-                            ring <= (ring == 2) ? 0 : ring + 1;
-                        end
-                    end else col <= col + 1;
+                        if (row == 10'd719) begin
+                            drain_left <= 4'd9;
+                            phase <= DRAIN;
+                        end else row <= row + 1'b1;
+                    end else col <= col + 1'b1;
                 end
-                SCORE: begin
-                    scores <= tile_score[7:0];
+                DRAIN: begin
+                    if (drain_left == 1) phase <= FETCH;
+                    else drain_left <= drain_left - 1'b1;
+                end
+                FETCH: phase <= FEATURES;
+                FEATURES: begin
+                    xE <= {sumE[15:8],8'b0};
+                    xY <= {sumY[15:8],8'b0};
+                    xS <= {sumS[15:8],8'b0};
+                    old_dist <= distance16(old_y,16'h8000);
+                    new_dist <= distance16({sumY[15:8],8'b0},16'h8000);
+                    phase <= DIFFERENCE;
+                end
+                DIFFERENCE: begin
+                    edge_drop <= old_e > xE ? old_e-xE : 16'd0;
+                    grey_shift <= old_dist > new_dist ? old_dist-new_dist : 16'd0;
+                    sat_ok <= xS[15:8] <= sat_q && {1'b0,xS} <= {1'b0,old_s}+{1'b0,sat_tol_q};
+                    if (!reset_frame && distance16(xY,old_y) > global_q)
+                        changed_out <= changed_out + 1'b1;
+                    de <= rounded_delta(xE,old_e,rounding);
+                    dy <= rounded_delta(xY,old_y,rounding);
+                    ds <= rounded_delta(xS,old_s,rounding);
+                    phase <= MULTIPLY;
+                end
+                MULTIPLY: begin
+                    edge_product <= {8'b0,edge_q} * edge_drop;
+                    grey_product <= {8'b0,grey_q} * grey_shift;
+                    step_e <= de >>> k;
+                    step_y <= dy >>> k;
+                    step_s <= ds >>> k;
+                    phase <= COMBINE;
+                end
+                COMBINE: begin
+                    combined <= {1'b0,edge_product} + {1'b0,grey_product};
+                    next_e <= old_e + step_e[15:0];
+                    next_y <= old_y + step_y[15:0];
+                    next_s <= old_s + step_s[15:0];
+                    phase <= SHIFT;
+                end
+                SHIFT: begin
+                    tile_score <= reset_frame || !sat_ok ? 8'd0 : |shifted[24:8] ? 8'hff : shifted[7:0];
+                    phase <= WRITEBACK;
+                end
+                WRITEBACK: begin
+                    scores <= tile_score;
                     scores_addr <= tile_index;
                     scores_valid <= 1;
-                    changed_out <= changed_next[11:0];
-                    if (reset_frame) begin
-                        bE[tile_index] <= xE[15:0];
-                        bY[tile_index] <= xY[15:0];
-                        bS[tile_index] <= xS[15:0];
-                    end else if (update_frame && (prev_gate || tile_score < flag_q)) begin
-                        bE[tile_index] <= update_b(bE[tile_index], xE, update_k);
-                        bY[tile_index] <= update_b(bY[tile_index], xY, update_k);
-                        bS[tile_index] <= update_b(bS[tile_index], xS, update_k);
-                    end
-                    if (tile_index == NT-1) begin
-                        gate_out <= (changed_next > gate_tiles_q);
-                        prev_gate <= (changed_next > gate_tiles_q);
+                    if (tile_index == 12'd3599) begin
+                        gate_out <= changed_out > gate_tiles_q;
+                        prev_gate <= changed_out > gate_tiles_q;
                         reset_pending <= 0;
-                        frame_count <= reset_frame ? 1 : frame_count + 1;
+                        frame_count <= reset_frame ? 32'd1 : frame_count + 1'b1;
                         phase <= FINISH;
-                    end else tile_index <= tile_index + 1;
+                    end else begin
+                        tile_index <= tile_index + 1'b1;
+                        phase <= FETCH;
+                    end
                 end
                 FINISH: begin ap_done <= 1; phase <= IDLE; end
                 default: phase <= IDLE;
             endcase
         end
+    end
+endmodule
+
+// Synchronous read/modify/write with explicit forwarding for successive
+// pixels in the same tile. A 16x16 tile sums to at most 65280.
+module bw_tile_sum(
+    input wire clk, rst_n, clear_sum,
+    input wire [11:0] index,
+    input wire valid,
+    input wire [11:0] addr,
+    input wire [7:0] value,
+    output logic [15:0] read_data
+);
+    logic [15:0] mem [0:3599];
+    logic [11:0] pending_addr;
+    logic [7:0] pending_value;
+    logic pending, bypass;
+    logic [15:0] forwarded;
+    wire [15:0] total = (bypass ? forwarded : read_data) + {8'b0,pending_value};
+    always_ff @(posedge clk) begin
+        read_data <= mem[valid ? addr : index];
+        if (clear_sum) mem[index] <= 0;
+        else if (pending) mem[pending_addr] <= total;
+        pending <= rst_n && valid;
+        pending_addr <= addr;
+        pending_value <= value;
+        bypass <= pending && pending_addr == addr;
+        forwarded <= total;
     end
 endmodule

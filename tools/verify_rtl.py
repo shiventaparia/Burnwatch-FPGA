@@ -31,7 +31,7 @@ def main():
     (WORK / "bw_sim_paths.svh").write_text(
         '`define BW_VECTOR_ROOT "runs/rtl/vectors"\n'
         '`define BW_REPORT_PATH "runs/rtl/result.txt"\n')
-    subprocess.run([compiler, "--binary", "--timing", "-Wno-fatal", "-j", "2",
+    subprocess.run([compiler, "--binary", "--timing", "-Werror-WIDTH", "-j", "2",
                     "-DBW_EXTENDED", "-Iruns/rtl", "--Mdir", "runs/rtl/obj",
                     "--top-module", "tb_tile_engine", "overlays/rtl_sim/tile_engine.sv",
                     "overlays/rtl_sim/tb_tile_engine.sv"], cwd=ROOT, check=True)

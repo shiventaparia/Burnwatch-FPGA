@@ -1,0 +1,24 @@
+name: RTL golden regression
+on:
+  push:
+    paths:
+      - 'overlays/rtl_sim/*.sv'
+      - 'tools/verify_rtl.py'
+      - 'tools/dump_golden.py'
+      - 'detector/**'
+      - '.github/workflows/rtl.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy opencv-python-headless verilator==5.54.0
+      - run: python tools/verify_rtl.py
+      - run: cat runs/rtl/result.txt
