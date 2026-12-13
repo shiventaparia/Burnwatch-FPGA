@@ -1,43 +1,32 @@
-# device/
+# PYNQ-Z2 hardware validation
 
-Current device-side code is limited to **PYNQ HDMI input validation** and a launcher. The full runtime described in the project plan—ARM/PL frame scoring, LEDs, MQTT, S3 upload, offline queue and verdict handling—is not present in this checkout.
+The base HDMI overlay feeds the ARM reference scorer. The custom overlay uses the HLS tile engine and reads packed RGB frames from DDR via AXI. Load one overlay at a time. The separate handwritten SystemVerilog core has its own simulation harness.
 
-| File | What it does |
-|---|---|
-| `run.sh` | Runs a device script as root inside the PYNQ venv, from the repo root, with `PYTHONPATH` set. |
-| `hdmi_check.py` | Loads the PYNQ base overlay, locks to HDMI IN, times `readframe()` calls, saves PNGs and prints RGB means. |
-| `.env.example` | Configuration template for the planned AWS device client; no current runtime consumes it. |
+## Compare the board against the reference
 
-Not currently implemented:
+Build the overlay using [the quick start](../START-HERE.md#build-the-memory-fed-fpga-accelerator). Review timing.rpt, utilization.rpt, clocks.rpt and drc.rpt in overlays/build before loading it. The Tcl script checks worst setup and hold slack. Also review unconstrained paths and clock interactions. Board validation is pending.
 
-```text
-device/main.py
-device/pl_engine.py
-device/cloud.py
-device/burnwatch.service
-```
+On the laptop, generate a 40-frame sequence. The test inserts a lighting change at frame 20, resets at frames 0 and 30 and skips 26 baseline updates.
 
-## Copy the repo to the board
+~~~sh
+python tools/dump_golden.py --synthetic --update-every 3 --reset-at 0,30 --name synthetic-u3
+python board_check.py testdata/golden/synthetic-u3 --reference --report runs/reference.json
+~~~
 
-The board's IP is in PROGRESS.md under Facts (USB/Ethernet direct link default: `192.168.2.99`). Log in as `xilinx`.
+Copy the project, including the generated testdata/golden/synthetic-u3 directory (about 150 MB) and the matching burnwatch.bit and burnwatch.hwh, to the board. Generated files are excluded from Git. Run from the project root on the board:
 
-With internet on the board:
+~~~sh
+bash device/run.sh board_check.py testdata/golden/synthetic-u3 --reference --report runs/arm.json
+bash device/run.sh board_check.py testdata/golden/synthetic-u3 --bit overlays/build/burnwatch.bit --report runs/pl.json
+~~~
 
-```bash
-ssh xilinx@<pynq-ip>
-git clone https://github.com/sushant-mishra-dtu/Burnwatch.git ~/burnwatch
-```
+Check that both runs pass, their vector hashes match, and each reports 144,000 tile scores. The PL run also verifies the frame counter at offset 0xA0 and records hashes for both overlay files. A failure returns a nonzero exit code and records the first error. A mismatch at tile [y,x] corresponds to pixel origin (16x,16y).
 
-Without internet, copy from the laptop (PowerShell has `ssh`/`scp`):
+Compare median and p95 step times on the same board. The PL measurement includes pixel packing, cache maintenance, control writes, polling and readback. It excludes file loading, comparison and region tracking. Use the full timing arrays to inspect outliers. Keep the two JSON reports and Vivado reports with the build revision.
 
-```bash
-ssh xilinx@<pynq-ip> mkdir -p /home/xilinx/burnwatch
-scp -r detector device tools xilinx@<pynq-ip>:/home/xilinx/burnwatch/
-```
+## HDMI input check
 
-Update later with `git pull` on the board, or run the same `scp` again.
-
-## HDMI check
+The following check uses the base overlay separately. Run it from this repository on the PYNQ.
 
 1. **Cable:** laptop HDMI out → the board's **HDMI IN** port (not HDMI OUT).
 2. **Laptop display settings:** select the new display, choose **Extend these displays**, resolution **1280 × 720**, and under Advanced display a refresh rate of **60 Hz**.

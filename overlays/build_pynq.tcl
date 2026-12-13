@@ -32,6 +32,21 @@ set_property top burnwatch_system_wrapper [current_fileset]
 launch_runs impl_1 -to_step write_bitstream -jobs 4
 wait_on_run impl_1
 set run [get_property DIRECTORY [get_runs impl_1]]
+# Keep the reports with the exact bitstream being evaluated.
+open_run impl_1
+report_timing_summary -report_unconstrained -file [file join $out timing.rpt]
+report_utilization -hierarchical -file [file join $out utilization.rpt]
+report_clock_interaction -file [file join $out clocks.rpt]
+report_drc -file [file join $out drc.rpt]
+foreach delay_type {max min} {
+    set worst [get_timing_paths -delay_type $delay_type -max_paths 1]
+    if {![llength $worst]} {error "No constrained $delay_type path found"}
+    if {[get_property SLACK $worst] < 0} {
+        error "Timing failed for $delay_type paths. Inspect timing.rpt before loading the overlay."
+    }
+}
+
 file copy -force [file join $run burnwatch_system_wrapper.bit] [file join $out burnwatch.bit]
 set hwh [lindex [glob -nocomplain [file join $out *.gen sources_1 bd burnwatch_system hw_handoff *.hwh]] 0]
 file copy -force $hwh [file join $out burnwatch.hwh]
+

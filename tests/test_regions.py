@@ -113,3 +113,14 @@ def test_turbulence_separates_flicker_from_a_steady_blob():
         smoke.update(flick, False, i * DT)
     assert steady.candidate() is None
     assert smoke.candidate() is not None and smoke.region.turbulence >= ArmParams().MIN_TURBULENCE
+
+
+def test_long_running_region_keeps_only_the_detection_window():
+    tracker = RegionTracker()
+    scores = np.full((45, 80), 180, dtype=np.uint8)
+    for second in range(90):
+        region = tracker.update(scores, False, second)
+    assert region.first_t == 0
+    assert len(region.history) == 7
+    assert region.history[0][0] == 83
+    assert tracker.candidate() is None

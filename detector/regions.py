@@ -26,7 +26,7 @@ class Region:
 
     def __init__(self, t):
         self.first_t = t
-        self.history = []          # (t, area, top_row, centroid_row)
+        self.history = deque()          # (t, area, top_row, centroid_row)
         self.mask = None           # bool [45, 80]
         self.bbox_tiles = None
         self.score_mean = 0.0      # mean raw score (0..255) over the region's tiles, this frame
@@ -92,6 +92,8 @@ class RegionTracker:
         r.bbox_tiles = bbox
         r.score_mean = float(scores[r.mask].mean())
         r.history.append((t, area, y, float(cents[i][1])))
+        while r.history[0][0] < t - self.cfg.PERSIST_S:
+            r.history.popleft()
         return r
 
     def candidate(self):
@@ -102,7 +104,7 @@ class RegionTracker:
         t_now = r.history[-1][0]
         if t_now - r.first_t < c.PERSIST_S:
             return None
-        start = next(h for h in r.history if h[0] >= t_now - c.PERSIST_S)
+        start = r.history[0]
         _, area, top, cy = r.history[-1]
         _, area0, top0, cy0 = start
         grew = area >= area0 * (1 + c.GROW_FRAC)

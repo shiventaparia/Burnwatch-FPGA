@@ -2,6 +2,29 @@
 
 BurnWatch flags rising or spreading smoke-like regions in fixed-camera video. Its integer reference model scores 3,600 tiles per 1280 × 720 frame using changes in edge strength, luminance and saturation. The runtime suppresses global scene changes and saves an annotated JPEG for each suspect event.
 
+## Hardware verification
+
+**432,000 exact tile scores across 120 synthetic frames** in a Verilator simulation of the handwritten SystemVerilog core. The bench also checks each tile address, background state, global-change flag, changed-tile count and frame counter. [Frame-by-frame log](overlays/rtl_sim/reports/verilator_extended.txt) · [Testbench](overlays/rtl_sim/tb_tile_engine.sv) · [Board verification guide](device/README.md)
+
+| 40-frame sequence | What it exercises | Result |
+|---|---|---|
+| Default | Synthetic plume, moving foreground, colour rejection and a lighting step | 144,000 scores matched |
+| Sparse updates | Baseline updates every third frame and a second reset at frame 30 | 144,000 scores matched |
+| Register overrides | All ten tuning registers changed, including large weights and a different shift | 144,000 scores matched |
+
+The standalone RTL took at most **928,802 simulated clock cycles per frame** with the testbench memory interface. Verilator reported width warnings. Physical timing closure, DDR throughput and the HLS-based PYNQ overlay require separate validation. The table measures arithmetic agreement with Python. See [labelled video results](docs/test_table.md) for smoke detection performance.
+
+### Reproduce the hardware checks
+
+On Linux with Python, NumPy, OpenCV, Verilator 5, make and a C++ toolchain, run the following from the repository root. The regression generates about 450 MB of vectors under runs/rtl and fails on any mismatch.
+
+~~~sh
+python tools/verify_rtl.py
+python board_check.py runs/rtl/vectors/synthetic-u3 --reference --report runs/reference.json
+~~~
+
+The second command checks fixture replay on the CPU. For the PYNQ test, use the [paired ARM and PL commands](device/README.md) and retain the overlay hashes with the timing reports.
+
 ## Run
 
 Install NumPy and OpenCV, then run `python burnwatch.py --demo`. For recordings, cameras, PYNQ HDMI input and optional cloud delivery, see the [quick start](START-HERE.md).

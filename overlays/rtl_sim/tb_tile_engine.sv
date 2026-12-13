@@ -181,6 +181,9 @@ module tb_tile_engine;
         ap_rst_n=1;
         run_set("synthetic");
         run_set("synthetic-u3");
+`ifdef BW_EXTENDED
+        run_set("synthetic-regs");
+`endif
         $display("BURNWATCH RTL PASS frames=%0d tile_scores=%0d mismatches=%0d max_cycles=%0d",
                  total_frames,total_scores,errors,maximum_cycles);
         $fdisplay(report_fd,"BURNWATCH RTL PASS frames=%0d tile_scores=%0d mismatches=%0d max_cycles=%0d",
@@ -190,3 +193,4 @@ module tb_tile_engine;
         $finish;
     end
 endmodule
+

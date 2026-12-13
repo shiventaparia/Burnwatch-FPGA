@@ -5,3 +5,5 @@ screeninfo
 boto3
 paho-mqtt
 pytest
+
+cryptography
