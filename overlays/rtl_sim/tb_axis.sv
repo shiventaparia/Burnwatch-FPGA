@@ -25,6 +25,20 @@ module tb_axis;
         .score_shift(5'd8),.t_flag(8'd40),.sat_max(8'd40),.sat_tol(16'd1024),
         .t_global(16'd6144),.gate_tiles(12'd1440),.*);
 
+    // Sample on the transfer edge, including the last stalled word.
+    hold_output: assert property (@(posedge ap_clk) disable iff (!ap_rst_n)
+        m_axis_tvalid && !m_axis_tready |=> m_axis_tvalid &&
+        $stable({m_axis_tdata,m_axis_tkeep,m_axis_tlast}));
+    hold_input: assert property (@(posedge ap_clk) disable iff (!ap_rst_n)
+        s_axis_tvalid && !s_axis_tready && !protocol_error |=> s_axis_tvalid &&
+        $stable({s_axis_tdata,s_axis_tkeep,s_axis_tlast}));
+    final_handshake: assert property (@(posedge ap_clk) disable iff (!ap_rst_n)
+        m_axis_tvalid && m_axis_tlast && m_axis_tready |=> ap_done && ap_idle);
+    no_overlap: assert property (@(posedge ap_clk) disable iff (!ap_rst_n)
+        m_axis_tvalid |-> !s_axis_tready && !ap_idle);
+    fault_sticky: assert property (@(posedge ap_clk) disable iff (!ap_rst_n)
+        protocol_error |=> protocol_error && !m_axis_tvalid && !ap_done);
+
     task automatic hard_reset;
         ap_rst_n=0; s_axis_tvalid=0; m_axis_tready=0;
         repeat(3) @(negedge ap_clk);

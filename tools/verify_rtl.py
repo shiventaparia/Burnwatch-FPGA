@@ -40,7 +40,7 @@ def main():
         raise SystemExit("Incomplete or failed RTL regression")
 
     subprocess.run([compiler, "--binary", "--timing", "-Werror-WIDTH", "-j", "2",
-                    "-Iruns/rtl", "--Mdir", "runs/rtl/axis_obj",
+                    "--assert", "-Iruns/rtl", "--Mdir", "runs/rtl/axis_obj",
                     "--top-module", "tb_axis", "overlays/rtl_sim/tile_engine.sv",
                     "overlays/rtl_sim/burnwatch_axis.sv", "overlays/rtl_sim/tb_axis.sv"],
                    cwd=ROOT, check=True)
