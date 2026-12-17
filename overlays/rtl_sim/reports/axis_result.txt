@@ -1,0 +1,3 @@
+BURNWATCH AXIS OOC 10 ns internal setup and hold PASS
+WNS 1.617 ns, WHS 0.058 ns
+Check pulse width, routing and DRC separately. Boundary timing excluded.

@@ -1,0 +1,6 @@
+Verilator 5.054 with -Werror-WIDTH
+RTL and bench commit ea5baf445d81789a371090deb819cbcadbc86116
+https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49989986875
+
+tb_axis with --assert
+AXIS PASS frames=40 scores=144000 input_gaps=5400351 output_stalls=123808 faults=3 aborts=1

@@ -55,7 +55,7 @@ Owners follow Case A in BUILD_PLAN.md section 8 (Vivado on the Codex machine). *
 
 | RTL-SYN | Fix native Vivado synthesis configuration | Codex | RTL-SIM | done | Fixed checkpoint-path parsing by disabling automatic/manual incremental reuse; added 10 ns clock and verified synth_1 completes. Reports: 12658 LUTs, 356 FF, 7 DSP, 0 BRAM; WNS -17.202 ns and 206/125 I/O. Hardware timing/pin fit still requires pipelining + AXI wrapper; RTL unchanged, prior XSim pass retained. |
 
-| RTL-OOC | Standalone core placement/routing analysis | Codex | RTL-SYN | done | Separate OOC module flow completed: 9114/9114 routable nets routed, 0 routing errors, 12708 LUTs / 1005 FF / 7 DSP / 0 BRAM. 100 MHz setup FAIL (WNS -20.092 ns); 21 DRC warnings. RTL unchanged; full board wrapper, boundary timing and physical test remain pending. |
+| RTL-OOC | Standalone core and AXI4-Stream placement/routing | Codex | RTL-SYN | done | Vivado 2022.2 at 100 MHz. Standalone WNS +1.427 ns, WHS +0.055 ns. Stream WNS +1.617 ns, WHS +0.058 ns. See overlays/rtl_sim/AXIS.md. |
 
 ## Facts
 <!-- Discovered values that later prompts need. Append-only. No secrets. -->
@@ -109,3 +109,5 @@ Owners follow Case A in BUILD_PLAN.md section 8 (Vivado on the Codex machine). *
 - 00:40, RTL-OOC, Codex: saved reproducible OOC workflow and routed checkpoint/reports; internal routing complete, 100 MHz timing failure and full-system limits documented in overlays/rtl_sim/OOC_VALIDATION.md.
 - 00:50, RTL-OOC files, Claude Code: copied Codex's finished core-only OOC place-and-route results into overlays/rtl_sim (OOC_VALIDATION.md, reports/ooc_*, README section). All nets routed, 0 routing errors; setup WNS -20.092 ns at 100 MHz (fails).
 - 10:58, P8, Claude Code: HLS tile engine bit-exact in csim (5 sets, 200 frames, 720,000 scores, 0 mismatches); csynth II=1, 1.007 M cycles/frame, 20 BRAM / 4 DSP / 4.6k FF / 8.0k LUT; IP exported. Waiting for user review.
+
+- 17 Dec 2026, P8 RTL, Codex. Added an optional packet interface to the handwritten core. Both OOC builds pass. Fixed-rate and stalled-stream regressions passed. HLS register map unchanged. PS/DMA integration and board tests remain open.

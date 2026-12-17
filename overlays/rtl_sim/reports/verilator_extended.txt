@@ -1,7 +1,6 @@
 Verilator 5.054 with -Werror-WIDTH
-Source commit fc4d550fba54e842f760d34ceaadadf3a9d06c9c
-https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49154354969
-Extracted reset checks, frame results and summary
+RTL and bench commit ea5baf445d81789a371090deb819cbcadbc86116
+https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49989986875
 
 PASS reset recovery clocks=25037 burst=0
 PASS set=synthetic frame=0 scores=3600 gate=0 changed=0 cycles=925217

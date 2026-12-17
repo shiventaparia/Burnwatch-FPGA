@@ -13,6 +13,10 @@ interface. They are **not** the AXI-Lite/m_axi register and bus interface in
 contracts section 7. No shared register map or contract is changed. The planned
 P8 HLS/AXI overlay and P9 board verification remain separate work.
 
+## DMA packet interface
+
+Use [burnwatch_axis](AXIS.md) for a source with input gaps or a destination that can pause. The default tile_engine mode below assumes continuous pixels and an always-ready sink. The simulation command now runs both tops.
+
 ## Data path and latency
 
 The core accepts one packed pixel per clock during the raster scan. Two

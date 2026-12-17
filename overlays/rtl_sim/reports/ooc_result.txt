@@ -1,3 +1,3 @@
 BURNWATCH CORE OOC 10 ns internal setup and hold PASS
-WNS 0.964 ns, WHS 0.028 ns
+WNS 1.427 ns, WHS 0.055 ns
 Check pulse width, routing and DRC separately. Boundary timing excluded.
