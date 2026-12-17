@@ -22,7 +22,8 @@ module tb_tile_engine;
     integer received=0, errors=0, total_frames=0, total_scores=0;
     integer frame_number=0, current_cycles=0, maximum_cycles=0, report_fd;
     string vector_root, report_path, current_set;
-    tile_engine dut (.*);
+    wire frame_ready;
+    tile_engine dut (.frame_valid(1'b1), .*);
     always #5 ap_clk = ~ap_clk;
 
     function automatic [31:0] pixel_word(input integer address);

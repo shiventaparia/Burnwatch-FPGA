@@ -2,7 +2,7 @@
 // Native standalone scoring core. Algorithm: detector/golden.py, spec v1.
 // The frame address/data and score-valid ports are private simulation-harness
 // connections, not the AXI interfaces of the planned PYNQ overlay.
-module tile_engine (
+module tile_engine #(parameter bit STREAMING = 0) (
     input  wire        ap_clk,
     input  wire        ap_rst_n,
     input  wire        ap_start,
@@ -18,6 +18,8 @@ module tile_engine (
     input  wire [11:0] gate_tiles,
     output wire [19:0] frame_addr,
     input  wire [31:0] frame_data,
+    input  wire        frame_valid,
+    output wire        frame_ready,
     output reg  [7:0]  scores,
     output reg  [11:0] scores_addr,
     output reg         scores_valid,
@@ -42,6 +44,9 @@ module tile_engine (
     assign ap_idle = phase == IDLE;
     logic [19:0] pixel_index;
     assign frame_addr = pixel_index;
+    assign frame_ready = phase == PIXELS;
+    // A missing beat inserts a bubble. Older pixels continue down the pipe.
+    wire take_pixel = frame_ready && (!STREAMING || frame_valid);
 
     // Register the RGB products before combining them into luminance.
     wire [7:0] red = frame_data[7:0];
@@ -117,7 +122,7 @@ module tile_engine (
         grad_tile <= window_tile;
         abs_tile <= grad_tile;
         edge_tile <= abs_tile;
-        rgb_valid <= ap_rst_n && phase == PIXELS;
+        rgb_valid <= ap_rst_n && take_pixel;
         pixel_valid <= ap_rst_n && rgb_valid;
         window_valid <= ap_rst_n && pixel_valid;
         grad_valid <= ap_rst_n && window_valid && window_x >= 2 && window_y >= 2;
@@ -251,7 +256,7 @@ module tile_engine (
                     retire_index <= 0;
                     phase <= PIXELS;
                 end
-                PIXELS: begin
+                PIXELS: if (take_pixel) begin
                     if (pixel_index != 20'd921599) pixel_index <= pixel_index + 1'b1;
                     if (col == 11'd1279) begin
                         col <= 0;

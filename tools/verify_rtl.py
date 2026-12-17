@@ -39,6 +39,18 @@ def main():
     if "PASS frames=120 tile_scores=432000 mismatches=0 " not in report.read_text():
         raise SystemExit("Incomplete or failed RTL regression")
 
+    subprocess.run([compiler, "--binary", "--timing", "-Werror-WIDTH", "-j", "2",
+                    "-Iruns/rtl", "--Mdir", "runs/rtl/axis_obj",
+                    "--top-module", "tb_axis", "overlays/rtl_sim/tile_engine.sv",
+                    "overlays/rtl_sim/burnwatch_axis.sv", "overlays/rtl_sim/tb_axis.sv"],
+                   cwd=ROOT, check=True)
+    result = subprocess.run([str(WORK / "axis_obj" / "Vtb_axis")], cwd=ROOT,
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(result.stdout)
+    result.check_returncode()
+    if "AXIS PASS frames=40 scores=144000 " not in result.stdout:
+        raise SystemExit("Incomplete AXI4-Stream regression")
+
 
 if __name__ == "__main__":
     main()
