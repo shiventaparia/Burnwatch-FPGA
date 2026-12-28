@@ -8,6 +8,7 @@ from decimal import Decimal
 from urllib.parse import unquote_plus
 
 import boto3
+from botocore.exceptions import ClientError
 if __package__:
     from .vision import check_images
 else:
@@ -46,7 +47,15 @@ def process(record):
                 bbox=json.loads(metadata["bbox"]), s3_key=key, verify_ms=duration,
                 time_ist=datetime.fromtimestamp(ts, ist).isoformat(),
                 latency_ms=round((time.time()-event_time.timestamp())*1000), complaint_text=complaint)
-    boto3.resource("dynamodb").Table(os.environ["TABLE"]).put_item(Item=item)
+    try:
+        boto3.resource("dynamodb").Table(os.environ["TABLE"]).put_item(
+            Item=item,
+            ConditionExpression="attribute_not_exists(camera) AND attribute_not_exists(ts)",
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return
+        raise
     client = boto3.client("iot-data", endpoint_url="https://"+os.environ["IOT_ENDPOINT"])
     client.publish(topic=f"burnwatch/{camera}/verdict", qos=1, payload=json.dumps(verdict).encode())
     if verdict["state"] == "CONFIRMED":

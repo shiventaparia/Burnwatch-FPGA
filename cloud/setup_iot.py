@@ -13,29 +13,62 @@ POLICY_NAME = "burnwatch-device"
 ROOT_CA_URL = "https://www.amazontrust.com/repository/AmazonRootCA1.pem"
 
 
-def device_policy(account_id, partition="aws"):
+def policy_name(camera):
+    return f"{POLICY_NAME}-{contracts.check_camera(camera)}"
+
+
+def device_policy(account_id, camera, partition="aws"):
+    """Least-privilege per-camera policy: cannot spoof verdicts or touch other cameras."""
+    camera = contracts.check_camera(camera)
     prefix = f"arn:{partition}:iot:{REGION}:{account_id}:"
     return {
         "Version": "2012-10-17",
         "Statement": [
-            {"Effect": "Allow", "Action": "iot:Connect", "Resource": prefix + "client/burnwatch-*"},
-            {"Effect": "Allow", "Action": ["iot:Publish", "iot:Receive"], "Resource": prefix + "topic/burnwatch/*"},
-            {"Effect": "Allow", "Action": "iot:Subscribe", "Resource": prefix + "topicfilter/burnwatch/*"},
+            {
+                "Effect": "Allow",
+                "Action": "iot:Connect",
+                "Resource": [prefix + f"client/burnwatch-{camera}", prefix + f"client/burnwatch-{camera}-*"],
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:Publish",
+                "Resource": [
+                    prefix + f"topic/burnwatch/{camera}/events",
+                    prefix + f"topic/burnwatch/{camera}/heartbeat",
+                    prefix + f"topic/{contracts.TOPIC_TEST}",
+                ],
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:Subscribe",
+                "Resource": [
+                    prefix + f"topicfilter/burnwatch/{camera}/verdict",
+                    prefix + f"topicfilter/{contracts.TOPIC_TEST}",
+                ],
+            },
+            {
+                "Effect": "Allow",
+                "Action": "iot:Receive",
+                "Resource": [
+                    prefix + f"topic/burnwatch/{camera}/verdict",
+                    prefix + f"topic/{contracts.TOPIC_TEST}",
+                ],
+            },
         ],
     }
 
 
-def ensure_policy(iot, document):
+def ensure_policy(iot, document, name=POLICY_NAME):
     from botocore.exceptions import ClientError
     try:
-        existing = iot.get_policy(policyName=POLICY_NAME)
+        existing = iot.get_policy(policyName=name)
     except ClientError as error:
         if error.response["Error"]["Code"] != "ResourceNotFoundException":
             raise
-        iot.create_policy(policyName=POLICY_NAME, policyDocument=json.dumps(document))
+        iot.create_policy(policyName=name, policyDocument=json.dumps(document))
         return
     if json.loads(existing["policyDocument"]) != document:
-        raise RuntimeError("Existing burnwatch-device policy differs; review it before changing a shared policy")
+        raise RuntimeError(f"Existing {name} policy differs; review it before changing a shared policy")
 
 
 def ensure_certificate(iot, cert_dir):
@@ -84,7 +117,8 @@ def provision(aws_session, camera, bucket, env_file):
         atomic_write(root_ca, pem)
     else:
         ssl.PEM_cert_to_DER_cert(root_ca.read_text(encoding="ascii"))
-    ensure_policy(iot, device_policy(identity["Account"], identity["Arn"].split(":")[1]))
+    name = policy_name(camera)
+    ensure_policy(iot, device_policy(identity["Account"], camera, identity["Arn"].split(":")[1]), name)
     thing_name = contracts.client_id(camera)
     from botocore.exceptions import ClientError
     try:
@@ -94,7 +128,7 @@ def provision(aws_session, camera, bucket, env_file):
             raise
         iot.create_thing(thingName=thing_name)
     arn, certificate, private_key = ensure_certificate(iot, cert_dir)
-    iot.attach_policy(policyName=POLICY_NAME, target=arn)
+    iot.attach_policy(policyName=name, target=arn)
     iot.attach_thing_principal(thingName=thing_name, principal=arn)
     update_env(env_file, {
         "IOT_ENDPOINT": endpoint, "CAMERA_ID": camera, "CLIENT_ID": thing_name,

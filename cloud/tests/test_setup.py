@@ -88,22 +88,24 @@ class IoTTests(unittest.TestCase):
         with Stubber(iot) as stub, Stubber(sts) as identities, tempfile.TemporaryDirectory() as directory:
             for _ in range(2):
                 identities.add_response("get_caller_identity", IDENTITY, {})
-            endpoint, policy = "example-ats.iot.ap-south-1.amazonaws.com", iot_setup.device_policy(ACCOUNT)
+            endpoint = "example-ats.iot.ap-south-1.amazonaws.com"
+            name = iot_setup.policy_name(CAMERA)
+            policy = iot_setup.device_policy(ACCOUNT, CAMERA)
             stub.add_response("describe_endpoint", {"endpointAddress": endpoint}, {"endpointType": "iot:Data-ATS"})
-            stub.add_client_error("get_policy", "ResourceNotFoundException", expected_params={"policyName": iot_setup.POLICY_NAME})
-            stub.add_response("create_policy", {}, {"policyName": iot_setup.POLICY_NAME, "policyDocument": json.dumps(policy)})
+            stub.add_client_error("get_policy", "ResourceNotFoundException", expected_params={"policyName": name})
+            stub.add_response("create_policy", {}, {"policyName": name, "policyDocument": json.dumps(policy)})
             stub.add_client_error("describe_thing", "ResourceNotFoundException", expected_params={"thingName": f"burnwatch-{CAMERA}"})
             stub.add_response("create_thing", {}, {"thingName": f"burnwatch-{CAMERA}"})
             stub.add_response("create_keys_and_certificate", {"certificateArn": CERT_ARN, "certificateId": CERT_ID,
                               "certificatePem": self.pem, "keyPair": {"PrivateKey": self.key}}, {"setAsActive": True})
-            stub.add_response("attach_policy", {}, {"policyName": iot_setup.POLICY_NAME, "target": CERT_ARN})
+            stub.add_response("attach_policy", {}, {"policyName": name, "target": CERT_ARN})
             stub.add_response("attach_thing_principal", {}, {"thingName": f"burnwatch-{CAMERA}", "principal": CERT_ARN})
             stub.add_response("describe_endpoint", {"endpointAddress": endpoint}, {"endpointType": "iot:Data-ATS"})
-            stub.add_response("get_policy", {"policyDocument": json.dumps(policy)}, {"policyName": iot_setup.POLICY_NAME})
+            stub.add_response("get_policy", {"policyDocument": json.dumps(policy)}, {"policyName": name})
             stub.add_response("describe_thing", {}, {"thingName": f"burnwatch-{CAMERA}"})
             stub.add_response("describe_certificate", {"certificateDescription": {"certificateArn": CERT_ARN,
                               "certificatePem": self.pem, "status": "ACTIVE"}}, {"certificateId": CERT_ID})
-            stub.add_response("attach_policy", {}, {"policyName": iot_setup.POLICY_NAME, "target": CERT_ARN})
+            stub.add_response("attach_policy", {}, {"policyName": name, "target": CERT_ARN})
             stub.add_response("attach_thing_principal", {}, {"thingName": f"burnwatch-{CAMERA}", "principal": CERT_ARN})
             env, response = Path(directory) / ".env", Mock()
             response.__enter__ = Mock(return_value=response)
@@ -131,11 +133,38 @@ class IoTTests(unittest.TestCase):
 
     def test_changed_shared_policy_is_not_replaced(self):
         iot = aws_client("iot")
+        name = iot_setup.policy_name(CAMERA)
         with Stubber(iot) as stub:
-            stub.add_response("get_policy", {"policyDocument": '{"Statement":[]}'}, {"policyName": iot_setup.POLICY_NAME})
+            stub.add_response("get_policy", {"policyDocument": '{"Statement":[]}'}, {"policyName": name})
             with self.assertRaisesRegex(RuntimeError, "differs"):
-                iot_setup.ensure_policy(iot, iot_setup.device_policy(ACCOUNT))
+                iot_setup.ensure_policy(iot, iot_setup.device_policy(ACCOUNT, CAMERA), name)
             stub.assert_no_pending_responses()
+
+    def test_policy_scopes_camera_and_blocks_verdict_spoofing(self):
+        doc = iot_setup.device_policy(ACCOUNT, CAMERA)
+        by_action = {stmt["Action"]: stmt["Resource"] for stmt in doc["Statement"]}
+        prefix = f"arn:aws:iot:{common.REGION}:{ACCOUNT}:"
+        self.assertEqual(
+            by_action["iot:Connect"],
+            [prefix + f"client/burnwatch-{CAMERA}", prefix + f"client/burnwatch-{CAMERA}-*"],
+        )
+        self.assertEqual(
+            by_action["iot:Publish"],
+            [
+                prefix + f"topic/burnwatch/{CAMERA}/events",
+                prefix + f"topic/burnwatch/{CAMERA}/heartbeat",
+                prefix + "topic/burnwatch/test",
+            ],
+        )
+        self.assertFalse(any("verdict" in r or "*" in r for r in by_action["iot:Publish"]))
+        self.assertEqual(
+            by_action["iot:Subscribe"],
+            [prefix + f"topicfilter/burnwatch/{CAMERA}/verdict", prefix + "topicfilter/burnwatch/test"],
+        )
+        self.assertEqual(
+            by_action["iot:Receive"],
+            [prefix + f"topic/burnwatch/{CAMERA}/verdict", prefix + "topic/burnwatch/test"],
+        )
 
     def test_another_camera_cannot_overwrite_env(self):
         with tempfile.TemporaryDirectory() as directory:
