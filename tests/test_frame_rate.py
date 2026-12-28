@@ -32,3 +32,40 @@ def test_same_alarm_at_3_10_and_30_fps(tmp_path, monkeypatch, rising):
     assert len(at10) == len(at30) == len(at3)
     # A source can only be sampled on its own frames, so times may differ by one 10 fps frame.
     assert at10 == pytest.approx(at3, abs=0.11) and at30 == pytest.approx(at3, abs=0.11)
+
+
+def test_live_runner_skips_only_confirmed_drops(tmp_path, monkeypatch, capsys):
+    from device import axis_engine as ax
+    from detector.golden import TileEngine
+
+    class Intermittent(TileEngine):
+        def __init__(self, failure):
+            super().__init__(tile=8)
+            self.failure = failure
+            self.calls = 0
+            self.closed = False
+
+        def step(self, *args):
+            self.calls += 1
+            if self.calls == 22:
+                raise self.failure
+            return super().step(*args)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr("sys.argv", ["burnwatch.py", "--demo", "--rtl-bit", "test.bit",
+                                     "--output", str(tmp_path)])
+    engine = Intermittent(ax.InputFrameDropped("recoverable"))
+    monkeypatch.setattr(ax, "AxisEngine", lambda *args: engine)
+    burnwatch.main()
+    assert engine.calls == 48 and engine.closed
+    assert "Input frames dropped after recovery: 1" in capsys.readouterr().out
+    records = next(tmp_path.glob("*/events.jsonl")).read_text().splitlines()
+    assert len(records) == 1
+    assert json.loads(records[0])["elapsed_s"] >= 13.0  # rebuild persistence after the gap
+
+    engine = Intermittent(TimeoutError("no acknowledgement"))
+    with pytest.raises(TimeoutError, match="no acknowledgement"):
+        burnwatch.main()
+    assert engine.calls == 22 and engine.closed

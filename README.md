@@ -3,7 +3,7 @@
 FPGA design and verification by **[Shiven Taparia](https://github.com/shiventaparia)** · [Project credits](docs/credits.md) · [MIT license](LICENSE)
 
 [![BurnWatch regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/workflows/rtl.yml/badge.svg)](https://github.com/shiventaparia/Burnwatch-FPGA/actions/workflows/rtl.yml)
-[Quick start](START-HERE.md) · [Video results](docs/heldout/RESULTS.md) · [AXI register map](overlays/rtl_sim/AXIS.md) · [Board checks](device/README.md)
+[Quick start](START-HERE.md) · [Video results](docs/regression/README.md) · [Field recorder](docs/field-validation.md) · [AXI register map](overlays/rtl_sim/AXIS.md) · [Board checks](device/README.md)
 
 BurnWatch looks for rising or spreading smoke-like regions in fixed-camera video. A Python reference model and a handwritten SystemVerilog accelerator score changes in texture, brightness and saturation across an 80 × 45 grid. A suspect event saves an annotated JPEG and a line of JSON for review.
 
@@ -26,7 +26,7 @@ The synthetic demo processes 48 frames and raises one suspect event at about 7.7
 
 The [camera-free regression](tools/synthetic_regression.py) checks two tile sizes on four artificial scenes. Both modes reject a travelling object, a short flash and an empty scene while detecting a rising patch with a stationary base. The [field recorder](docs/field-validation.md) keeps tuning, regression and final sessions separate. Dedicated fixed-camera validation is pending.
 
-The [public regression set](docs/heldout/RESULTS.md) contains 32 clips. The table shows the historical software baseline. Full resolution uses the FPGA input geometry.
+On the [32 public regression clips](docs/regression/README.md#public-clips), the updated tracker reproduced every alarm and timestamp from the [historical baseline](docs/heldout/RESULTS.md). The new motion check has yet to reduce false alarms on these videos. Full resolution uses the FPGA input geometry.
 
 | Mode | Input | Smoke clips with an alarm | Non-smoke clips with an alarm |
 |---|---|---:|---:|
@@ -47,8 +47,8 @@ The [AXI4-Stream core](overlays/rtl_sim/AXIS.md) accepts 921,600 packed RGB word
 
 | Check | Evidence |
 |---|---|
-| Arithmetic | The [standalone and stream run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749/job/161616140279) matched 432,000 standalone scores across 120 synthetic frames and 144,000 scores across 40 stalled transfers of full frames. |
-| Stream and register control | The [AXI4-Lite run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749/job/161616140507) matched 259,200 more scores across 72 frames and recovered from 21 malformed packets. [Formal checks](formal/README.md) cover handshake properties. |
+| Arithmetic | The [standalone and stream run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52294633362/job/161726335666) matched 432,000 standalone scores across 120 synthetic frames and 144,000 scores across 40 stalled transfers of full frames. |
+| Stream and register control | The [AXI4-Lite run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52294633362/job/161726336040) matched 259,200 more scores across 72 frames and recovered from 15 software aborts and 18 malformed packets. [Formal checks](formal/README.md) cover handshake properties. |
 | Routed RTL wrapper | Vivado 2022.2 on xc7z020clg400-1 reports [setup +1.211 ns and hold +0.044 ns](overlays/rtl_sim/reports/axil_timing_summary.rpt) at 100 MHz. [Utilization](overlays/rtl_sim/reports/axil_utilization.rpt) is 1,327 LUTs, 1,234 registers, 13.5 BRAM tiles and 2 DSPs. |
 | System integration | The [PYNQ-Z2 design](overlays/build_axis_pynq.tcl) connects the Zynq processor, AXI DMA and handwritten RTL. The [board checker](device/README.md) supports both this path and the separate [Vitis HLS](hls/README.md) overlay. |
 

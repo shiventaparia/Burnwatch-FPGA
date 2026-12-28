@@ -1,6 +1,6 @@
 # BurnWatch AXI4-Stream scoring core
 
-[RTL](burnwatch_axis.sv) · [Testbench](tb_axis.sv) · [Simulation log](reports/axis_sim.txt) · [CI run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49989986875)
+[RTL](burnwatch_axis.sv) · [Testbench](tb_axis.sv) · [Historical simulation log](reports/axis_sim.txt) · [Abort and recovery checks](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52294633362)
 
 This optional top connects the handwritten core to two 32-bit packet streams.
 It uses one clock and one outstanding frame. `burnwatch_axis` exposes the scalar
@@ -47,7 +47,9 @@ request only during pixel input, including a stall before the first pixel.
 2. After ERROR, reset the DMA to discard partial transfers. Restart both
    channels, pulse CLEAR_ERROR, acknowledge IRQ_STATUS and verify IDLE.
 3. The driver retries the identical frame and flags once. A second acknowledged
-   stall raises `TimeoutError` after recovery. The caller may submit a new frame.
+   stall raises `InputFrameDropped`, a `TimeoutError` subclass, after recovery.
+   The live runner discards the incomplete track, keeps the learned background
+   and continues. Board replay treats every dropped test frame as a failure.
 
 An abort during scoring or output is ignored. If DONE wins the race, the
 driver consumes the result exactly once. It never retries an already scored

@@ -3,6 +3,7 @@
 | File | Purpose | Status |
 |---|---|---|
 | [`contracts.md`](contracts.md) | Shared MQTT, JSON, S3, UDP, detector and vector formats | Active contract/specification |
+| [Regression reports](regression/README.md) | Synthetic tests and public clips, reported separately | Both tile sizes |
 | [`heldout/RESULTS.md`](heldout/RESULTS.md) | Historical public evaluation, now used for regression | 32 clips, two tile sizes |
 | [Field validation](field-validation.md) | Fixed-camera acquisition and evaluation protocol | Awaiting dedicated recordings |
 | [Credits](credits.md) | Author, component history and sources | Current |

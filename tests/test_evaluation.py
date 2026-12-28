@@ -12,9 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("tile", [8, 16])
-def test_public_report_matches_labels_and_alarm_totals(tile):
+@pytest.mark.parametrize("path", ["heldout/tile", "regression/public"])
+def test_public_report_matches_labels_and_alarm_totals(tile, path):
     labels = eval_clips.read_labels(ROOT / "testdata" / "heldout_labels.csv")
-    report = json.loads((ROOT / "docs" / "heldout" / f"tile{tile}.json").read_text())
+    report = json.loads((ROOT / "docs" / f"{path}{tile}.json").read_text())
+    if path.startswith("regression/"):
+        assert (report["source"], report["split"]) == ("public", "regression")
     mode, clips = heldout_eval.merge([report], labels)
     assert mode == tile and len(clips) == 32
     assert heldout_eval.summarise(clips) == report["summary"]

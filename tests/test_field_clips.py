@@ -25,7 +25,8 @@ def row(root, split, name, payload, label="empty"):
 def test_recorder_samples_cam_and_closes_it_without_audio(monkeypatch, tmp_path):
     camera = Mock()
     camera.read.return_value = True, np.full((180, 320, 3), 42, np.uint8)
-    monkeypatch.setattr(field.cv2, "VideoCapture", lambda index: camera)
+    open_file = field.cv2.VideoCapture
+    monkeypatch.setattr(field.cv2, "VideoCapture", lambda src: camera if src == 0 else open_file(src))
     clock = iter([2, 2.2, 2.4, 2.7])
     monkeypatch.setattr(field, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     args = SimpleNamespace(session="desk", camera=0, split="tune", label="empty", onset=None, seconds=1)
@@ -39,6 +40,20 @@ def test_recorder_samples_cam_and_closes_it_without_audio(monkeypatch, tmp_path)
     args.split = "final"
     with pytest.raises(ValueError, match="different recording session"):
         field.record(tmp_path, args)
+
+
+def test_incomplete_file_never_enters_manifest(monkeypatch, tmp_path):
+    def truncated(path, camera, seconds):
+        writer = field.cv2.VideoWriter(str(path), field.cv2.VideoWriter_fourcc(*"MJPG"),
+                                       field.FPS, (field.IMG_W, field.IMG_H))
+        writer.write(np.zeros((field.IMG_H, field.IMG_W, 3), np.uint8))
+        writer.release()
+
+    monkeypatch.setattr(field, "record_video", truncated)
+    args = SimpleNamespace(session="day1", camera=0, split="tune", label="smoke", onset=None, seconds=1)
+    with pytest.raises(OSError, match="Incomplete recording"):
+        field.record(tmp_path, args)
+    assert not list(tmp_path.rglob("*.avi")) and not list(tmp_path.rglob("labels.csv"))
 
 
 def test_partial_capture_never_enters_manifest(monkeypatch, tmp_path):
@@ -102,3 +117,17 @@ def test_changed_tuning_manifest_invalidates_settings(prepared):
     row(prepared, "tune", "day1/more", b"new recording")
     with pytest.raises(ValueError, match="Tuning data changed"):
         field.score(prepared, "final")
+
+
+def test_changed_detector_blocks_final_before_opening_it(prepared, monkeypatch):
+    monkeypatch.setattr(field, "source_digest", lambda: "changed")
+    with pytest.raises(ValueError, match="code changed"):
+        field.score(prepared, "final")
+
+
+@pytest.mark.parametrize("start, message", [("", "valid smoke onset"), ("1", "after the last sample")])
+def test_unlabelled_or_out_of_range_onset_is_not_a_miss(prepared, start, message):
+    labels = prepared / "tune" / "labels.csv"
+    labels.write_text(labels.read_text().replace("smoke,0,", f"smoke,{start},"))
+    with pytest.raises(ValueError, match=message):
+        field.score(prepared, "tune")

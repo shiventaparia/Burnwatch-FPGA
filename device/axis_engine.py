@@ -18,6 +18,10 @@ MM2S_DMACR, S2MM_DMACR, DMA_RESET = 0x00, 0x30, 4
 TIMEOUT_S = 5
 
 
+class InputFrameDropped(TimeoutError):
+    """The input stalled twice, but DMA and the scoring core are ready for a new frame."""
+
+
 def register_words(p):
     return {KSHIFT: p.K_SLOW | p.K_FAST << 8,
             WEIGHTS: p.W_EDGE | p.W_GREY << 8 | p.SCORE_SHIFT << 16,
@@ -78,7 +82,7 @@ class AxisEngine:
             if not timed_out:
                 raise RuntimeError("AXI protocol error: frame dropped, baselines kept")
             if attempt:
-                raise TimeoutError("Pixel input stalled twice. Frame dropped, baselines kept.")
+                raise InputFrameDropped("Pixel input stalled twice. Frame dropped, baselines kept.")
         _wait(lambda: self.dma.sendchannel.idle and self.dma.recvchannel.idle, "DMA timed out after scoring")
         self.active = False
         self.reset_pending = False

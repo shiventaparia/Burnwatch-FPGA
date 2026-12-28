@@ -12,6 +12,7 @@ import numpy as np
 from detector.config import ArmParams, Params, IMG_W, IMG_H
 from detector.golden import TileEngine
 from detector.pipeline import FPS, Pipeline, Sampler, to_rgb
+from device.axis_engine import InputFrameDropped
 from tools.camfeed import letterbox
 
 
@@ -105,7 +106,7 @@ def main():
         engine = TileEngine(params, tile=8)     # the evaluated ARM-fast mode
     pipe = Pipeline(engine, params, ArmParams(), args.camera_id, time.time())
     sampler = Sampler(FPS)
-    count = events = 0
+    count = events = dropped = 0
     last_t = box = None
     label = "CLEAR"
     slow = False
@@ -121,10 +122,20 @@ def main():
                         slow = True
                         print(f"Warning: sampling below {FPS:g} fps; detection was not evaluated at this rate.", flush=True)
                     last_t = t
-                    result = pipe.step(t, to_rgb(frame, engine.tile))
-                    box = result["region"].bbox if result["region"] else None
-                    label = "GATED" if result["gate"] else result["state"]
-                    for action in result["actions"]:
+                    try:
+                        result = pipe.step(t, to_rgb(frame, engine.tile))
+                    except InputFrameDropped as exc:
+                        # The driver has already reset DMA and verified IDLE.
+                        # Other timeouts remain fatal because buffers may still be in use.
+                        pipe.tracker.break_track()
+                        dropped += 1
+                        box, label, actions = None, "FRAME DROPPED", ()
+                        print(f"Warning at {t:.1f}s: {exc}", flush=True)
+                    else:
+                        box = result["region"].bbox if result["region"] else None
+                        label = "GATED" if result["gate"] else result["state"]
+                        actions = result["actions"]
+                    for action in actions:
                         if action["type"] == "verdict_timeout":
                             print("No verdict received for the open event.", flush=True)
                         if action["type"] != "upload":
@@ -163,6 +174,8 @@ def main():
         if args.view:
             cv2.destroyAllWindows()
     print(f"{count} frames, {events} suspect events. Results: {out}")
+    if dropped:
+        print(f"Input frames dropped after recovery: {dropped}")
 
 
 if __name__ == "__main__":

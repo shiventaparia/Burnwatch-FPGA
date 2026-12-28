@@ -59,6 +59,12 @@ class RegionTracker:
         """Ignore these tiles until time `until` (REJECTED cooldown)."""
         self.ignores.append((np.asarray(mask, bool).copy(), until))
 
+    def break_track(self):
+        """Discard partial temporal evidence after a lost frame. Keep any active ignore masks."""
+        self.s.fill(0)
+        self.region = None
+        self.recent.clear()
+
     def update(self, scores, gate, t):
         """Feed one processed frame. Returns the tracked Region or None."""
         if gate:

@@ -120,7 +120,7 @@ def test_repeated_input_timeout_is_bounded_and_engine_is_reusable(monkeypatch):
     engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
     fake.axi_dma_0.sendchannel.transfer = lambda buf: None
     rgb = np.zeros((720, 1280, 3), np.uint8)
-    with pytest.raises(TimeoutError, match="stalled twice"):
+    with pytest.raises(ax.InputFrameDropped, match="stalled twice"):
         engine.step(rgb)
     assert fake.log.count("abort") == 2 and not engine.active and engine.reset_pending
     fake.axi_dma_0.sendchannel.transfer = fake.send

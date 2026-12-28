@@ -3,6 +3,7 @@
 These clips are now the public regression set. Keep them separate from the
 [dedicated tuning and final validation sessions](../field-validation.md).
 The original JSON reports below preserve the earlier tracker as a baseline.
+See the [current public regression results](../regression/README.md#public-clips) for the updated tracker.
 
 ## Historical baseline
 
