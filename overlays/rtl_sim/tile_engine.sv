@@ -6,6 +6,8 @@ module tile_engine #(parameter bit STREAMING = 0) (
     input  wire        ap_clk,
     input  wire        ap_rst_n,
     input  wire        ap_start,
+    // Drop the frame in flight. Baselines, prev_gate and frame_count are kept.
+    input  wire        abort,
     output wire        ap_idle,
     output reg         ap_done,
     input  wire        reset,
@@ -42,6 +44,7 @@ module tile_engine #(parameter bit STREAMING = 0) (
     logic [15:0] sat_tol_q, global_q;
     logic [11:0] gate_tiles_q;
     assign ap_idle = phase == IDLE;
+    wire run = ap_rst_n && !abort;
     logic [19:0] pixel_index;
     assign frame_addr = pixel_index;
     assign frame_ready = phase == PIXELS;
@@ -122,20 +125,20 @@ module tile_engine #(parameter bit STREAMING = 0) (
         grad_tile <= window_tile;
         abs_tile <= grad_tile;
         edge_tile <= abs_tile;
-        rgb_valid <= ap_rst_n && take_pixel;
-        pixel_valid <= ap_rst_n && rgb_valid;
-        window_valid <= ap_rst_n && pixel_valid;
-        grad_valid <= ap_rst_n && window_valid && window_x >= 2 && window_y >= 2;
-        abs_valid <= ap_rst_n && grad_valid;
-        edge_valid <= ap_rst_n && abs_valid;
+        rgb_valid <= run && take_pixel;
+        pixel_valid <= run && rgb_valid;
+        window_valid <= run && pixel_valid;
+        grad_valid <= run && window_valid && window_x >= 2 && window_y >= 2;
+        abs_valid <= run && grad_valid;
+        edge_valid <= run && abs_valid;
     end
 
     wire [15:0] sumE, sumY, sumS;
     wire [11:0] input_tile = tile_at(y_pos, x);
     wire pixel_first = x[3:0] == 0 && y_pos[3:0] == 0;
-    bw_tile_sum accum_e(ap_clk, ap_rst_n, edge_first, tile_index, edge_valid, edge_tile, edge_value, sumE);
-    bw_tile_sum accum_y(ap_clk, ap_rst_n, pixel_first, tile_index, pixel_valid, input_tile, y, sumY);
-    bw_tile_sum accum_s(ap_clk, ap_rst_n, pixel_first, tile_index, pixel_valid, input_tile, sat, sumS);
+    bw_tile_sum accum_e(ap_clk, run, edge_first, tile_index, edge_valid, edge_tile, edge_value, sumE);
+    bw_tile_sum accum_y(ap_clk, run, pixel_first, tile_index, pixel_valid, input_tile, y, sumY);
+    bw_tile_sum accum_s(ap_clk, run, pixel_first, tile_index, pixel_valid, input_tile, sat, sumS);
 
     // Issue successive tile reads. Each valid bit tracks one stage from
     // memory read through saturation. The final write retires in FLUSH.
@@ -145,7 +148,7 @@ module tile_engine #(parameter bit STREAMING = 0) (
     logic [15:0] base_e3, base_y3, base_s3, write_e, write_y, write_s;
     logic [15:0] change_distance;
     logic sat_mul, sat_add;
-    wire retire = valid_pipe[5] && ap_rst_n;
+    wire retire = valid_pipe[5] && run;
     logic [15:0] bE [0:NT-1], bY [0:NT-1], bS [0:NT-1];
     logic [15:0] old_e, old_y, old_s, xE, xY, xS;
     logic [15:0] old_dist, new_dist, edge_drop, grey_shift;
@@ -187,7 +190,7 @@ module tile_engine #(parameter bit STREAMING = 0) (
     end
 
     always_ff @(posedge ap_clk) begin
-        if (!ap_rst_n) valid_pipe <= 0;
+        if (!run) valid_pipe <= 0;
         else valid_pipe <= {valid_pipe[4:0], phase == FETCH};
 
         if (valid_pipe[0]) begin
@@ -240,12 +243,17 @@ module tile_engine #(parameter bit STREAMING = 0) (
             reset_pending <= 1; prev_gate <= 0; ap_done <= 0; gate_out <= 0;
             changed_out <= 0; frame_count <= 0;
             scores <= 0; scores_addr <= 0; scores_valid <= 0;
+        end else if (abort) begin
+            phase <= IDLE;
+            ap_done <= 0;
+            scores_valid <= 0;
         end else begin
             ap_done <= 0;
             scores_valid <= 0;
             case (phase)
                 IDLE: if (ap_start) begin
                     reset_frame <= reset | reset_pending;
+                    reset_pending <= reset | reset_pending;   // survives an aborted reset frame
                     update_frame <= update_this_frame;
                     slow_q <= k_slow; fast_q <= k_fast;
                     edge_q <= w_edge; grey_q <= w_grey; flag_q <= t_flag; sat_q <= sat_max;

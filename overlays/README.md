@@ -7,6 +7,9 @@ overlays/<name>.bit
 overlays/<name>.hwh
 ```
 
-The current checkout contains no final `.bit`/`.hwh` pair. The implemented hardware evidence is under [`rtl_sim/`](rtl_sim/), which is a standalone private-port SystemVerilog simulation/synthesis/OOC flow, not a PYNQ overlay.
+| Path | Build script | Run option |
+|---|---|---|
+| Handwritten RTL with AXI DMA | [build_axis_pynq.tcl](build_axis_pynq.tcl) | `--rtl-bit overlays/build_axis/burnwatch_axis.bit` |
+| Vitis HLS with direct memory access | [build_pynq.tcl](build_pynq.tcl) | `--pl-bit overlays/build/burnwatch.bit` |
 
-Do not describe the RTL simulation or OOC checkpoint as board readiness. A future overlay still needs an AXI/PS wrapper, interface constraints, timing closure and a board test.
+No final bitstream pair is checked in. The [current RTL reports](rtl_sim/AXIS.md) cover internal timing. The board-independent connectivity check includes the processor and DMA. See the [quick start](../START-HERE.md) for build instructions and [board verification](../device/README.md) for the outstanding tests.

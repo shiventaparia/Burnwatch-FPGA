@@ -1,10 +1,10 @@
 # PYNQ-Z2 hardware validation
 
-The base HDMI overlay feeds the ARM reference scorer. The custom overlay uses the HLS tile engine and reads packed RGB frames from DDR via AXI. Load one overlay at a time. The separate handwritten SystemVerilog core has its own simulation harness.
+Load one overlay at a time. The base HDMI overlay feeds the ARM reference scorer. The HLS overlay reads packed RGB frames from DDR. The [handwritten RTL overlay](../overlays/rtl_sim/AXIS.md) uses AXI DMA and a separate register map.
 
 ## Compare the board against the reference
 
-Build the overlay using [the quick start](../START-HERE.md#build-the-memory-fed-fpga-accelerator). Review timing.rpt, utilization.rpt, clocks.rpt and drc.rpt in overlays/build before loading it. The Tcl script checks worst setup and hold slack. Also review unconstrained paths and clock interactions. Board validation is pending.
+Build either the [RTL overlay](../START-HERE.md#build-the-handwritten-rtl-overlay) or [HLS overlay](../START-HERE.md#build-the-memory-fed-fpga-accelerator). Review timing.rpt, utilization.rpt, clocks.rpt and drc.rpt in the build directory before loading it. Check setup, hold, unconstrained paths and clock interactions. Board validation is pending.
 
 On the laptop, generate a 40-frame sequence. The test inserts a lighting change at frame 20, resets at frames 0 and 30 and skips 26 baseline updates.
 
@@ -13,14 +13,15 @@ python tools/dump_golden.py --synthetic --update-every 3 --reset-at 0,30 --name 
 python board_check.py testdata/golden/synthetic-u3 --reference --report runs/reference.json
 ~~~
 
-Copy the project, including the generated testdata/golden/synthetic-u3 directory (about 150 MB) and the matching burnwatch.bit and burnwatch.hwh, to the board. Generated files are excluded from Git. Run from the project root on the board:
+Copy the project, the generated testdata/golden/synthetic-u3 directory (about 150 MB) and the matching `.bit` and `.hwh` pair to the board. Run the reference and the command for the overlay you built from the project root.
 
 ~~~sh
 bash device/run.sh board_check.py testdata/golden/synthetic-u3 --reference --report runs/arm.json
+bash device/run.sh board_check.py testdata/golden/synthetic-u3 --rtl-bit overlays/build_axis/burnwatch_axis.bit --report runs/rtl.json
 bash device/run.sh board_check.py testdata/golden/synthetic-u3 --bit overlays/build/burnwatch.bit --report runs/pl.json
 ~~~
 
-Check that both runs pass, their vector hashes match, and each reports 144,000 tile scores. The PL run also verifies the frame counter at offset 0xA0 and records hashes for both overlay files. A failure returns a nonzero exit code and records the first error. A mismatch at tile [y,x] corresponds to pixel origin (16x,16y).
+Check that both runs pass, their vector hashes match, and each reports 144,000 tile scores. Hardware runs also verify the frame counter at offset 0x28 for RTL or 0xA0 for HLS and record hashes for both overlay files. A failure returns a nonzero exit code and records the first error. A mismatch at tile [y,x] corresponds to pixel origin (16x,16y).
 
 Compare median and p95 step times on the same board. The PL measurement includes pixel packing, cache maintenance, control writes, polling and readback. It excludes file loading, comparison and region tracking. Use the full timing arrays to inspect outliers. Keep the two JSON reports and Vivado reports with the build revision.
 

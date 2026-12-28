@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 `include "bw_sim_paths.svh"
 module tb_axis;
-    logic ap_clk=0, ap_rst_n=0, ap_start=0, reset=0, update_this_frame=0;
+    logic ap_clk=0, ap_rst_n=0, ap_start=0, reset=0, update_this_frame=0, clear_error=0;
     always #5 ap_clk = !ap_clk;
     logic [31:0] s_axis_tdata;
     logic [3:0] s_axis_tkeep = 4'hf;

@@ -1,0 +1,33 @@
+clip,label,smoke_start_s,smoke_end_s,notes
+furg/Car1,smoke,0,,upturned car; heavy black smoke
+furg/car2,smoke,0,,car fire and extinguisher cloud
+furg/car3,smoke,0,,car fire; grey-black smoke
+furg/case2_car,smoke,0,,"street car fire; grey smoke, not at the start"
+furg/case2_house,smoke,0,,house fire; black smoke
+furg/hand_held_winnebago,smoke,0,,vehicle fire; black smoke; handheld
+furg/house5,smoke,0,,model house indoor fire; smoke
+furg/house6,smoke,0,,model house; thin grey smoke
+furg/case2_outside,other,,,village walk
+furg/cleaner,other,,,robot cleaner indoors; moving
+furg/coolerbot,other,,,garden; moving robot
+furg/icra,other,,,conference hall; moving
+furg/non_fire_patrolbot_onboard,other,,,hall; moving robot
+furg/rover,other,,,lawn; moving rover
+intel/bolt-detection,other,,,"indoor or street scene, no smoke"
+intel/bolt-multi-size-detection,other,,,"indoor or street scene, no smoke"
+intel/bottle-detection,other,,,"indoor or street scene, no smoke"
+intel/car-detection,other,,,"indoor or street scene, no smoke"
+intel/classroom,other,,,"indoor or street scene, no smoke"
+intel/driver-action-recognition,other,,,"indoor or street scene, no smoke"
+intel/face-demographics-walking-and-pause,other,,,"indoor or street scene, no smoke"
+intel/face-demographics-walking,other,,,"indoor or street scene, no smoke"
+intel/fruit-and-vegetable-detection,other,,,"indoor or street scene, no smoke"
+intel/head-pose-face-detection-female-and-male,other,,,"indoor or street scene, no smoke"
+intel/head-pose-face-detection-female,other,,,"indoor or street scene, no smoke"
+intel/head-pose-face-detection-male,other,,,"indoor or street scene, no smoke"
+intel/one-by-one-person-detection,other,,,"indoor or street scene, no smoke"
+intel/people-detection,other,,,"indoor or street scene, no smoke"
+intel/person-bicycle-car-detection,other,,,"indoor or street scene, no smoke"
+intel/store-aisle-detection,other,,,"indoor or street scene, no smoke"
+intel/worker-zone-detection,other,,,"indoor or street scene, no smoke"
+opencv/vtest,person,,,"fixed camera, pedestrians"

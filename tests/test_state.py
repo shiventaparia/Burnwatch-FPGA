@@ -92,3 +92,25 @@ def test_confirmed_clears_after_region_gone_60s():
 def test_verdict_outside_suspect_is_ignored():
     sm = StateMachine(CAM)
     assert sm.on_verdict(verdict(int(T0), "CONFIRMED"), T0) == [] and sm.state == "CLEAR"
+
+
+def test_unanswered_suspect_rearms_only_after_timeout_and_region_gone():
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from detector.config import ArmParams
+    from detector.state import StateMachine
+
+    sm = StateMachine("gate", ArmParams(), rearm_unanswered=True)
+    region = SimpleNamespace(score_mean=200.0, tiles=4, bbox=[0, 0, 32, 32], mask=np.ones((45, 80), bool))
+    sm.step(1000, region, True)
+    for t in range(1001, 1200):            # region still there: stays SUSPECT
+        sm.step(t, None, True)
+    assert sm.state == "SUSPECT"
+    for t in range(1200, 1260):
+        sm.step(t, None, False)
+    assert sm.state == "SUSPECT"           # not gone for CLEAR_AFTER_S yet
+    sm.step(1260, None, False)
+    assert sm.state == "CLEAR"
+    assert any(a["type"] == "upload" for a in sm.step(1261, region, True))

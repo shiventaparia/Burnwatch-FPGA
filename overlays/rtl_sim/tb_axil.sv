@@ -1,0 +1,174 @@
+`timescale 1ns / 1ps
+// AXI4-Lite + stream test. Scores must match golden.py even with faulty packets between frames.
+// Plusargs: +VEC=<vector dir> +FRAMES=<n> +SEED=<n> +K=<hex> +W=<hex> +T=<hex> +G=<hex>
+module tb_axil;
+    logic ap_clk = 0, ap_rst_n = 0;
+    always #5 ap_clk = !ap_clk;
+    logic [5:0] s_axi_awaddr = 0, s_axi_araddr = 0;
+    logic s_axi_awvalid = 0, s_axi_wvalid = 0, s_axi_bready = 0, s_axi_arvalid = 0, s_axi_rready = 0;
+    logic [31:0] s_axi_wdata = 0, s_axis_tdata = 0;
+    logic [3:0] s_axi_wstrb = 0, s_axis_tkeep = 4'hf;
+    logic s_axis_tvalid = 0, s_axis_tlast = 0, m_axis_tready = 0;
+    wire s_axi_awready, s_axi_wready, s_axi_bvalid, s_axi_arready, s_axi_rvalid, irq;
+    wire [1:0] s_axi_bresp, s_axi_rresp;
+    wire [31:0] s_axi_rdata, m_axis_tdata;
+    wire [3:0] m_axis_tkeep;
+    wire s_axis_tready, m_axis_tvalid, m_axis_tlast;
+
+    burnwatch_axil dut(.*);
+
+    byte unsigned rgb [0:3686399], expected [0:3599];
+    string root, header;
+    integer fd, file_id, no, rst, upd, gate_e, changed_e, frames, seed, count = 0;
+    // Functional coverage: every bin must be hit.
+    integer cov_gated = 0, cov_reset = 0, cov_noupdate = 0, cov_early = 0, cov_keep = 0, cov_nolast = 0;
+    integer cov_gap = 0, cov_stall = 0, cov_irq_done = 0, cov_irq_err = 0;
+    longint cycles = 0;
+    always @(posedge ap_clk) begin
+        cycles <= cycles + 1;
+        if (cycles > 90000000) $fatal(1, "watchdog");
+    end
+
+    task automatic wr(input [5:0] a, input [31:0] d, input [3:0] strb = 4'hf);
+        s_axi_awaddr = a; s_axi_wdata = d; s_axi_wstrb = strb;
+        // Address first or data first, chosen at random: the slave must wait for both.
+        if ($urandom_range(1) == 0) s_axi_awvalid = 1; else s_axi_wvalid = 1;
+        repeat ($urandom_range(3)) @(negedge ap_clk);
+        s_axi_awvalid = 1; s_axi_wvalid = 1;
+        do @(posedge ap_clk); while (!(s_axi_awready && s_axi_wready));
+        @(negedge ap_clk);
+        s_axi_awvalid = 0; s_axi_wvalid = 0;
+        repeat ($urandom_range(3)) @(negedge ap_clk);
+        if (!s_axi_bvalid || s_axi_bresp != 0) $fatal(1, "no write response");
+        s_axi_bready = 1; @(negedge ap_clk); s_axi_bready = 0;
+    endtask
+    task automatic rd(input [5:0] a, output [31:0] d);
+        s_axi_araddr = a; s_axi_arvalid = 1;
+        do @(posedge ap_clk); while (!s_axi_arready);
+        @(negedge ap_clk);
+        s_axi_arvalid = 0;
+        repeat ($urandom_range(3)) @(negedge ap_clk);
+        if (!s_axi_rvalid) $fatal(1, "no read data");
+        d = s_axi_rdata;
+        s_axi_rready = 1; @(negedge ap_clk); s_axi_rready = 0;
+    endtask
+    task automatic expect_reg(input [5:0] a, input [31:0] want);
+        logic [31:0] got;
+        rd(a, got);
+        if (got !== want) $fatal(1, "register %h: expected %h got %h", a, want, got);
+    endtask
+
+    // Send a bad packet, check it is quarantined, then recover WITHOUT ap_rst_n.
+    task automatic fault(input integer kind);
+        integer length, i;
+        logic [31:0] status;
+        length = kind == 2 ? 921600 : $urandom_range(900000, 20000);
+        wr(6'h00, 1);
+        i = 0;
+        while (i < length) begin
+            s_axis_tvalid = 1;
+            s_axis_tdata = $urandom;
+            s_axis_tlast = kind == 0 && i == length - 1;
+            s_axis_tkeep = (kind == 1 && i == length - 1) ? 4'h7 : 4'hf;
+            @(posedge ap_clk);
+            if (s_axis_tready) i++;
+            @(negedge ap_clk);
+        end
+        s_axis_tvalid = 0; s_axis_tlast = 0; s_axis_tkeep = 4'hf;
+        repeat (20) @(negedge ap_clk);
+        rd(6'h04, status);
+        if (!status[2] || status[0] || s_axis_tready || m_axis_tvalid || !irq) $fatal(1, "fault %0d not quarantined", kind);
+        cov_irq_err++;
+        expect_reg(6'h28, count);
+        wr(6'h00, 2);
+        wr(6'h0C, 2);
+        rd(6'h04, status);
+        if (status[2] || !status[0] || irq) $fatal(1, "fault %0d not cleared", kind);
+        if (kind == 0) cov_early++; else if (kind == 1) cov_keep++; else cov_nolast++;
+    endtask
+
+    task automatic frame_io;
+        integer i, n;
+        wr(6'h00, 1);
+        i = 0;
+        while (i < 921600) begin
+            s_axis_tvalid = $urandom_range(15) != 0;
+            if (!s_axis_tvalid) cov_gap++;
+            s_axis_tlast = i == 921599;
+            s_axis_tdata = {rgb[4*i+3], rgb[4*i+2], rgb[4*i+1], rgb[4*i]};
+            @(posedge ap_clk);
+            if (s_axis_tvalid && s_axis_tready) i++;
+            @(negedge ap_clk);
+        end
+        s_axis_tvalid = 0; s_axis_tlast = 0;
+        n = 0;
+        while (n < 900) begin
+            m_axis_tready = $urandom_range(3) != 0;
+            @(posedge ap_clk);
+            if (m_axis_tvalid && !m_axis_tready) cov_stall++;
+            if (m_axis_tvalid && m_axis_tready) begin
+                if (m_axis_tdata !== {expected[4*n+3], expected[4*n+2], expected[4*n+1], expected[4*n]} ||
+                    m_axis_tlast !== (n == 899))
+                    $fatal(1, "score mismatch frame %0d word %0d", no, n);
+                n++;
+            end
+            @(negedge ap_clk);
+        end
+        m_axis_tready = 0;
+        repeat (3) @(negedge ap_clk);
+    endtask
+
+    initial begin
+        logic [31:0] k, w, t, g, status;
+        if (!$value$plusargs("VEC=%s", root) || !$value$plusargs("FRAMES=%d", frames) ||
+            !$value$plusargs("SEED=%d", seed)) $fatal(1, "missing plusargs");
+        void'($urandom(seed));
+        repeat (4) @(negedge ap_clk);
+        ap_rst_n = 1;
+        @(negedge ap_clk);
+        expect_reg(6'h2C, 32'h4257_0001);
+        expect_reg(6'h14, 32'h0006);
+        expect_reg(6'h18, 32'h0008_0404);
+        expect_reg(6'h1C, 32'h0400_2828);
+        expect_reg(6'h20, 32'h05A0_1800);
+        wr(6'h18, 32'hAABBCCDD, 4'b0101);                  // byte strobes
+        expect_reg(6'h18, 32'h00BB_04DD);
+        if (!$value$plusargs("K=%h", k) || !$value$plusargs("W=%h", w) || !$value$plusargs("T=%h", t) ||
+            !$value$plusargs("G=%h", g)) $fatal(1, "missing register plusargs");
+        wr(6'h14, k); wr(6'h18, w); wr(6'h1C, t); wr(6'h20, g);
+        wr(6'h08, 3);
+        fd = $fopen({root, "/expect.txt"}, "r");
+        if (fd == 0 || $fgets(header, fd) == 0) $fatal(1, "missing expectations");
+        for (integer f = 0; f < frames; f++) begin
+            if ($fscanf(fd, "%d %d %d %d %d", no, rst, upd, gate_e, changed_e) != 5 || no != f)
+                $fatal(1, "missing frame");
+            file_id = $fopen($sformatf("%s/frame_%04d.bin", root, f), "rb");
+            if (file_id == 0 || $fread(rgb, file_id) != 3686400) $fatal(1, "bad frame file");
+            $fclose(file_id);
+            file_id = $fopen($sformatf("%s/scores_%04d.bin", root, f), "rb");
+            if (file_id == 0 || $fread(expected, file_id) != 3600) $fatal(1, "bad score file");
+            $fclose(file_id);
+            wr(6'h10, {30'b0, upd[0], rst[0]});
+            if (f % 4 == 2) fault((f / 4) % 3);             // between frames: must not disturb the baselines
+            if (f == 13) begin
+                fault(0);                                   // a dropped reset must remain pending
+                wr(6'h10, {30'b0, upd[0], 1'b0});
+            end
+            frame_io();
+            count = rst[0] ? 1 : count + 1;
+            cov_gated += gate_e; cov_reset += rst; cov_noupdate += (upd == 0);
+            rd(6'h04, status);
+            if (!irq || !status[1] || !status[0] || status[2] || status[3] !== gate_e[0]) $fatal(1, "bad status frame %0d", f);
+            cov_irq_done++;
+            expect_reg(6'h24, changed_e);
+            expect_reg(6'h28, count);
+            wr(6'h0C, 1);
+            if (irq) $fatal(1, "irq stuck");
+        end
+        $display("COV gated=%0d reset=%0d noupdate=%0d early=%0d keep=%0d nolast=%0d gap=%0d stall=%0d irq_done=%0d irq_err=%0d",
+                 cov_gated, cov_reset, cov_noupdate, cov_early, cov_keep, cov_nolast, cov_gap, cov_stall,
+                 cov_irq_done, cov_irq_err);
+        $display("AXIL PASS frames=%0d", frames);
+        $finish;
+    end
+endmodule

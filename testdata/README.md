@@ -8,8 +8,13 @@ Videos and generated vectors are git-ignored; the labels and the review of each 
 | `clips/firesense/` | FIRESENSE smoke set: 13 smoke (`pos/`) and 9 non-smoke (`neg/`) videos | Git-ignored; download below |
 | `golden/` | Binary vectors from `tools/dump_golden.py` | Git-ignored; regenerate locally |
 | `labels.csv` | Label and smoke window for every clip (`docs/contracts.md` section 8) | Tracked, 28 rows |
+| `heldout_labels.csv` | Public clips with clip-level labels, without smoke onset annotations | Tracked, 32 rows |
 | `suspect_review.csv` | By-eye check of every SUSPECT snapshot: is the region on the smoke? | Tracked |
 | `samples/` | Planned JPEGs for the cloud verifier | Not present in this checkout |
+
+## Public evaluation set
+
+Run `python tools/fetch_public_clips.py` from the repository root to download about 674 MB of video. The [held-out report](../docs/heldout/RESULTS.md) explains the labels, limitations and commands for both tile sizes. Keep this set separate from the original tuning clips below.
 
 ## FIRESENSE download
 

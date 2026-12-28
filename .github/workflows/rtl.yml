@@ -1,24 +1,53 @@
-name: RTL golden regression
+name: BurnWatch regression
 on:
   push:
-    paths:
-      - 'overlays/rtl_sim/*.sv'
-      - 'tools/verify_rtl.py'
-      - 'tools/dump_golden.py'
-      - 'detector/**'
-      - '.github/workflows/rtl.yml'
+    paths-ignore: ['**/*.md', 'docs/images/**']
+  pull_request:
+    paths-ignore: ['**/*.md', 'docs/images/**']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: burnwatch-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-laptop.txt
+      - run: python -m pytest -q
+      - run: python burnwatch.py --demo
+  formal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install yowasp-yosys z3-solver
+      - run: yowasp-sby -f axil.sby --yosys yowasp-yosys --smtbmc yowasp-yosys-smtbmc
+        working-directory: formal
   simulate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [rtl, axil]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install numpy opencv-python-headless verilator==5.54.0
-      - run: python tools/verify_rtl.py
-      - run: cat runs/rtl/result.txt
+      - run: python tools/verify_${{ matrix.test }}.py
+      - if: matrix.test == 'rtl'
+        run: |
+          cat runs/rtl/result.txt
+          python board_check.py runs/rtl/vectors/synthetic-u3 --reference --report runs/reference.json

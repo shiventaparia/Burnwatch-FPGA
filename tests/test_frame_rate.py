@@ -1,0 +1,34 @@
+"""The live runner's decision must depend on the scene, not on how fast frames arrive."""
+import json
+
+import numpy as np
+import pytest
+
+import burnwatch
+
+
+def scene(t, rising):
+    """The --demo scene in continuous time: a flickering grey patch that rises, or one that never appears."""
+    frame = np.full((720, 1280, 3), 38, np.uint8)
+    i = int(t * 3 + 1e-6)
+    if rising and i >= 5:
+        frame[max(0, 480 - (i - 5) * 6):560, 560:720] = 65 if i % 2 else 128
+    return frame
+
+
+def run(tmp_path, monkeypatch, fps, rising):
+    monkeypatch.setattr(burnwatch, "frames",
+                        lambda args: ((n / fps, scene(n / fps, rising)) for n in range(16 * fps)))
+    monkeypatch.setattr("sys.argv", ["burnwatch.py", "--demo", "--output", str(tmp_path / str(fps))])
+    burnwatch.main()
+    log = next((tmp_path / str(fps)).glob("*/events.jsonl"))
+    return [json.loads(line)["elapsed_s"] for line in log.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("rising", [True, False])
+def test_same_alarm_at_3_10_and_30_fps(tmp_path, monkeypatch, rising):
+    at3, at10, at30 = (run(tmp_path, monkeypatch, fps, rising) for fps in (3, 10, 30))
+    assert len(at3) == (1 if rising else 0)
+    assert len(at10) == len(at30) == len(at3)
+    # A source can only be sampled on its own frames, so times may differ by one 10 fps frame.
+    assert at10 == pytest.approx(at3, abs=0.11) and at30 == pytest.approx(at3, abs=0.11)

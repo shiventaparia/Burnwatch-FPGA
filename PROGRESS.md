@@ -50,12 +50,10 @@ Owners follow Case A in BUILD_PLAN.md section 8 (Vivado on the Codex machine). *
 | U3 | Record, edit (≤ 3:00), check the repo is public, submit | You | P12, P13 | todo | |
 | G1 | GaugeEye pivot (only if GATE-H8 says pivot) | Claude Code | GATE-H8 | skipped: not pivoting | |
 | Z1 | ZedBoard + VIO RTL package of the tile engine (pasted prompt, Cloud Labs) | Claude Code | P2 | done | `zedboard/burnwatch_zed_vio/` (+ `.zip`): Verilog-2001 Part A (pixels -> tile means) and Part B (score, gate, baselines), simulated-input generators, VIO top, xdc, create/build/sim Tcl, README. Bit-exact vs golden.py in simulation at 1280x720 (14 tests, every tile; Verilator + iverilog) and 4,000 random scorer vectors. Vivado build, timing and the board run are not done yet. |
-
 | RTL-SIM | Native Vivado scoring-core simulation (user request) | Codex | P2 | done | Installed native RTL + golden-vector testbench in M:/Vivado Projects/Burnwatch/Burnwatch, corrected tops/testbench usage; XSim 2022.1 passed 80 full 720p synthetic frames / 288,000 scores with zero mismatches, including baseline state. Standalone core only; P8/P9 and physical FPGA validation remain pending. |
-
 | RTL-SYN | Fix native Vivado synthesis configuration | Codex | RTL-SIM | done | Fixed checkpoint-path parsing by disabling automatic/manual incremental reuse; added 10 ns clock and verified synth_1 completes. Reports: 12658 LUTs, 356 FF, 7 DSP, 0 BRAM; WNS -17.202 ns and 206/125 I/O. Hardware timing/pin fit still requires pipelining + AXI wrapper; RTL unchanged, prior XSim pass retained. |
-
 | RTL-OOC | Standalone core and AXI4-Stream placement/routing | Codex | RTL-SYN | done | Vivado 2022.2 at 100 MHz. Standalone WNS +1.427 ns, WHS +0.055 ns. Stream WNS +1.617 ns, WHS +0.058 ns. See overlays/rtl_sim/AXIS.md. |
+| RTL-AXIL | Shared pipeline, public evaluation and AXI DMA integration | Codex | RTL-OOC | done for software, simulation and generic block design | [Video results](docs/heldout/RESULTS.md), [AXI verification](overlays/rtl_sim/AXIS.md) and [board replay](device/README.md). Board-specific implementation and physical tests remain open. |
 
 ## Facts
 <!-- Discovered values that later prompts need. Append-only. No secrets. -->
@@ -82,6 +80,8 @@ Owners follow Case A in BUILD_PLAN.md section 8 (Vivado on the Codex machine). *
 - RTL-OOC (11 Oct 2026 00:37 IST): separate Vivado 2022.1 module analysis in core_ooc_results completed placement/routing with 9114/9114 routable nets, 0 routing errors, LUT 12708, FF 1005, DSP 7, BRAM 0. 10 ns setup WNS -20.092 ns / TNS -311408.031 ns: timing NOT met. 21 default-DRC warnings; parent clock assumed BUFGCTRL_X0Y0; external boundary timing/PS integration/pinout/board test are not validated. Scoring RTL unchanged.
 
 - P8 HLS (11 Oct 2026 10:58 IST): Vitis HLS refuses paths with a space, so `hls/run_hls.tcl` builds in `M:/burnwatch_hls` (override `BW_HLS_WORK`). IP for P9: `M:/burnwatch_hls/tile_engine_prj/sol1/impl/export.zip` (ip_catalog, Verilog). AXI-Lite offsets (32-bit addresses): frame 0x10, scores 0x18, reset 0x20, update_this_frame 0x28, k_slow 0x30, k_fast 0x38, w_edge 0x40, w_grey 0x48, score_shift 0x50, t_flag 0x58, sat_max 0x60, sat_tol 0x68, t_global 0x70, gate_tiles 0x78; gate_out 0x80, changed_out 0x90, frame_count 0xa0 (each with an ap_vld ctrl word at +4). The driver still reads them from xtile_engine_hw.h.
+
+- RTL-AXIL (28 Dec 2026). Vivado 2022.2 routed the control wrapper on xc7z020clg400-1 at 100 MHz with +1.187 ns setup and +0.029 ns hold slack. The generic Zynq block design passed validation without a board preset. The RTL frame counter is at 0x28. The HLS counter remains at 0xA0.
 
 ## Plan changes
 <!-- One line each: date-time, what changed in PROMPTS.md / BUILD_PLAN.md, and why. -->
@@ -111,3 +111,4 @@ Owners follow Case A in BUILD_PLAN.md section 8 (Vivado on the Codex machine). *
 - 10:58, P8, Claude Code: HLS tile engine bit-exact in csim (5 sets, 200 frames, 720,000 scores, 0 mismatches); csynth II=1, 1.007 M cycles/frame, 20 BRAM / 4 DSP / 4.6k FF / 8.0k LUT; IP exported. Waiting for user review.
 
 - 17 Dec 2026, P8 RTL, Codex. Added an optional packet interface to the handwritten core. Both OOC builds pass. Fixed-rate and stalled-stream regressions passed. HLS register map unchanged. PS/DMA integration and board tests remain open.
+- 28 Dec 2026, RTL-AXIL, Codex. Integrated the supplied phases 1–3 changes and checked both tile modes on all 32 public clips. All 86 Python tests, formal proof and cover tasks, and [three RTL benches](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749) passed. The timing reports cover the handwritten wrapper. Physical board operation remains untested.

@@ -10,7 +10,9 @@ From this folder, install the two runtime dependencies with `python -m pip insta
 
 Keep the camera fixed and start with a clear view so the reference model can learn the background. Press Q in the preview to stop. Omit --view for batch processing. Every run creates its own folder under runs with an events.jsonl log and one annotated JPEG per suspect event. Timestamps are seconds from the start of the input. Choose a different results directory with --output.
 
-The local runner uses the project integer tile scorer, suppresses output on global changes, and looks for a connected region that persists for six seconds and rises or spreads. Repeat snapshots are limited to one per two minutes. Review each snapshot yourself. The synthetic demo exercises the software path. It does not measure smoke detection accuracy. The original README documents the hardware and cloud components and their verification status.
+The runner samples about 3 frames per second of source time. The default software scorer uses 640 × 360 inputs. Both FPGA paths use 1280 × 720. The tracker looks for a flickering region that persists for six seconds and rises or spreads. Global scene changes suppress detection. A warning appears if the source falls behind.
+
+The runner saves at most one suspect per camera every two minutes during a run. Without a verdict, it waits 90 seconds, then requires the region to remain absent for 60 seconds before re-arming. The preview shows local detector state. Review each image yourself. See the [public clip results](docs/heldout/RESULTS.md) for missed events and false alarms.
 
 ## PYNQ and cloud operation
 
@@ -20,7 +22,20 @@ For AWS delivery, install boto3, deploy the existing SAM stack, confirm the SNS 
 
 The S3-triggered Lambda uses the Qwen3.5-9B vision model, stores the result in DynamoDB, publishes the verdict over IoT and requests an SNS alert for a confirmed label. Delivery is at least once, so a retried invocation can repeat an alert. The local preview shows detector state only. Configure the model endpoint as described in [cloud setup](cloud/README.md). Cloud deployment, camera calibration and real-board testing require the target environment.
 
+## Build the handwritten RTL overlay
+
+Run the connectivity check first. With the TUL PYNQ-Z2 board files installed, the second command requests a full implementation. Choose a fresh short output path with `BW_AXIS_WORK` if needed on Windows. The default full build directory is `overlays/build_axis/`.
+
+```sh
+vivado -mode batch -source overlays/build_axis_pynq.tcl -tclargs validate
+vivado -mode batch -source overlays/build_axis_pynq.tcl
+```
+
+The connectivity check passed in Vivado 2022.2 without a board preset. The full build and board test remain pending. Review timing and DRC, then copy `burnwatch_axis.bit` and `burnwatch_axis.hwh` together to the board. Follow the [vector comparison](device/README.md) before running `bash device/run.sh burnwatch.py --demo --rtl-bit /path/to/burnwatch_axis.bit`. Use a USB camera or a file for live testing. The HDMI base overlay occupies the same programmable logic.
+
 ## Build the memory-fed FPGA accelerator
+
+This separate path uses Vitis HLS and the `--pl-bit` option.
 
 With PYNQ-Z2 board definitions installed in Vivado and the Xilinx tools on PATH, run the following from the project root. Use a fresh build directory. In PowerShell:
 
