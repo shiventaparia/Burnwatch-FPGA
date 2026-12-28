@@ -1,2 +1,2 @@
-boto3
-paho-mqtt>=2,<3
+boto3==1.45.8
+paho-mqtt==2.2.0

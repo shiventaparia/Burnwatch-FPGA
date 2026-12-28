@@ -10,5 +10,5 @@ The [proof and cover jobs](https://github.com/shiventaparia/Burnwatch-FPGA/actio
 passed k-induction and reached all four covers (read, write, stream and interrupt).
 Run from the project root in an environment with Python and the installed tools on PATH.
 
-    python -m pip install yowasp-yosys z3-solver
+    python -m pip install -r requirements/formal.txt
     cd formal && yowasp-sby -f axil.sby --yosys yowasp-yosys --smtbmc yowasp-yosys-smtbmc

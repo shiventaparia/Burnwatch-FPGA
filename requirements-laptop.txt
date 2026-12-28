@@ -1,9 +1,6 @@
-numpy
-opencv-python
-mss
-screeninfo
-boto3
-paho-mqtt
-pytest
-
-cryptography
+-r requirements/video.txt
+-r cloud/requirements.txt
+mss==10.2.0
+screeninfo==0.9.0
+pytest==9.2.0
+cryptography==51.0.1
