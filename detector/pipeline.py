@@ -65,6 +65,8 @@ class Pipeline:
         now = self.epoch + t
         region = self.tracker.update(scores, gate, now)
         candidate = None if gate else self.tracker.candidate()
+        if candidate is not None:
+            region = candidate
         actions = self.machine.step(now, candidate, region is not None)
         for a in actions:
             if a["type"] == "ignore":

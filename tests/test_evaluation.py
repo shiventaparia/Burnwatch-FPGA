@@ -60,3 +60,55 @@ def test_unusable_clip_cannot_be_counted_as_a_miss(monkeypatch, fps, grabbed, er
     with pytest.raises(error):
         list(eval_clips.clip_frames("invalid", 3))
     cap.release.assert_called_once()
+
+
+def test_evaluators_agree_on_smoke_window(monkeypatch):
+    row = dict(clip="a", label="smoke", smoke_start_s="10", smoke_end_s="20", notes="")
+    times = [3.0, 15.0, 25.0]
+    frames = [(t, None) for t in times]
+
+    def fake_pipeline(*args):
+        for t in times:
+            yield dict(t=t, gate=False, region=None, actions=[{"type": "upload"}])
+
+    monkeypatch.setattr(eval_clips, "pipeline", fake_pipeline)
+    monkeypatch.setattr(heldout_eval, "find_clip", lambda clip: "fake.mp4")
+    monkeypatch.setattr(heldout_eval, "clip_frames", lambda path, fps, tile: frames)
+
+    class NoMotion:
+        def update(self, t, rgb): pass
+        def median(self): return 0.0
+
+    class FakePipe:
+        def __init__(self, *args):
+            self.tracker = Mock(region=None)
+
+        def step(self, t, rgb):
+            return dict(t=t, gate=False, region=None, actions=[{"type": "upload"}])
+
+    monkeypatch.setattr(heldout_eval, "CameraMotion", NoMotion)
+    monkeypatch.setattr(heldout_eval, "Pipeline", FakePipe)
+    ev = eval_clips.evaluate(row, frames, Params(), ArmParams(), 0)
+    ho = heldout_eval.run_clip(row, 8, None)
+    assert ev["detected"] is True and ho["detected"] is True
+    assert ev["false"] == 2 and ho["false"] == 2
+    assert ev["tts"] == 5.0 and ho["tts"] == 5.0
+    assert heldout_eval.summarise([ho])["smoke_detected"] == "1/1"
+    assert heldout_eval.summarise([ho])["smoke_false_alarms"] == 2
+    assert heldout_eval.summarise([ho])["alarm_times_s"] == [15.0]
+
+
+def test_heldout_windowed_miss_and_strict_eval_clips():
+    row = dict(clip="a", label="smoke", smoke_start_s="10", smoke_end_s="20", notes="")
+    verdict = eval_clips.classify_alarms(row, [5.0, 25.0], 30.0, require_window=False)
+    assert verdict["detected"] is False and verdict["false_alarms"] == [5.0, 25.0]
+    unwindowed = dict(clip="a", label="smoke", smoke_start_s="", smoke_end_s="", notes="")
+    assert eval_clips.classify_alarms(unwindowed, [5.0], 30.0, require_window=False)["detected"] is True
+    with pytest.raises(ValueError, match="requires smoke_start_s"):
+        eval_clips.classify_alarms(unwindowed, [5.0], 30.0, require_window=True)
+    bad_end = dict(clip="a", label="smoke", smoke_start_s="", smoke_end_s="10", notes="")
+    with pytest.raises(ValueError, match="smoke_end_s requires smoke_start_s"):
+        eval_clips.classify_alarms(bad_end, [5.0], 30.0, require_window=False)
+    reversed_win = dict(clip="a", label="smoke", smoke_start_s="20", smoke_end_s="10", notes="")
+    with pytest.raises(ValueError, match="before smoke_start_s"):
+        eval_clips.classify_alarms(reversed_win, [15.0], 30.0, require_window=False)

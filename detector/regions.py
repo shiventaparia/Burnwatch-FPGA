@@ -1,17 +1,18 @@
-"""Turn per-frame tile scores into one tracked smoke region (ARM side, P3).
+"""Turn per-frame tile scores into tracked smoke regions (ARM side, P3).
 
 Floats are fine here: this never goes to HW. Time is always passed in (seconds); nothing here reads a clock.
 
 Per processed frame (gated frames are skipped and change nothing):
   1. s = (1 - SMOOTH)*s + SMOOTH*scores                    temporal smoothing (default 0.6 / 0.4)
   2. mask = s >= T_FLAG, minus any ignore masks still active  (REJECTED cooldown)
-  3. 8-connected components; keep the largest with >= MIN_TILES tiles
-  4. Track it: the same region while its bbox overlaps the previous one, else a new region starts
-  5. candidate() when it has lasted >= PERSIST_S and, over the last PERSIST_S seconds, it grew by GROW_FRAC
-     of its area, or its top edge rose >= RISE_TILES, or its centroid rose. Rising or spreading is the cue.
-     It must also be turbulent: the mean over its tiles and over the window of |score(t) - score(t-1)| is
-     >= MIN_TURBULENCE. Smoke flickers; a reset ghost, a standing person or a static pattern does not, and a
-     single step (something appearing once) adds little.
+  3. 8-connected components with >= MIN_TILES tiles
+  4. Match each component one-to-one to existing tracks by bbox overlap (highest IoU first);
+     unmatched components start new tracks so a bigger unrelated blob cannot reset an ongoing track
+  5. candidate() returns the largest qualifying track that has lasted >= PERSIST_S and, over the last
+     PERSIST_S seconds, grew by GROW_FRAC of its area, or moved its top edge up >= RISE_TILES, or moved
+     its centroid up. It must also be turbulent: the mean over its tiles and over the window of
+     |score(t) - score(t-1)| is >= MIN_TURBULENCE. Smoke flickers; a reset ghost, a standing person or a
+     static pattern does not, and a single step (something appearing once) adds little.
 """
 from collections import deque
 
@@ -42,8 +43,19 @@ class Region:
         return [int(v) * TILE_FULL for v in self.bbox_tiles]
 
 
-def _overlap(a, b):
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+def _overlap_area(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return w * h if w > 0 and h > 0 else 0
+
+
+def _iou(a, b):
+    inter = _overlap_area(a, b)
+    if inter == 0:
+        return 0.0
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    return inter / (area_a + area_b - inter)
 
 
 class RegionTracker:
@@ -52,7 +64,8 @@ class RegionTracker:
         self.cfg = cfg if cfg is not None else ArmParams()
         self.s = np.zeros((TILES_Y, TILES_X), np.float32)
         self.ignores = []          # (bool mask [45, 80], until_t)
-        self.region = None         # the tracked Region, or None when nothing qualifies this frame
+        self.regions = []          # all active tracked Regions
+        self.region = None         # primary tracked Region (largest, or qualifying candidate), or None
         self.recent = deque()      # (t, raw scores) of the non-gated frames in the last PERSIST_S seconds
 
     def ignore(self, mask, until):
@@ -62,11 +75,12 @@ class RegionTracker:
     def break_track(self):
         """Discard partial temporal evidence after a lost frame. Keep any active ignore masks."""
         self.s.fill(0)
+        self.regions.clear()
         self.region = None
         self.recent.clear()
 
     def update(self, scores, gate, t):
-        """Feed one processed frame. Returns the tracked Region or None."""
+        """Feed one processed frame. Returns the primary tracked Region or None."""
         if gate:
             return self.region
         a = self.cfg.SMOOTH
@@ -80,53 +94,79 @@ class RegionTracker:
             mask &= ~m
 
         n, labels, stats, cents = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
-        if n <= 1:
+        detected = []
+        for i in range(1, n):
+            area = int(stats[i, cv2.CC_STAT_AREA])
+            if area < self.cfg.MIN_TILES:
+                continue
+            x, y, w, h = (int(stats[i, k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
+                                                     cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
+            detected.append((area, (x, y, x + w, y + h), labels == i, y, float(cents[i][1])))
+        if not detected:
+            self.regions = []
             self.region = None
             return None
-        i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-        area = int(stats[i, cv2.CC_STAT_AREA])
-        if area < self.cfg.MIN_TILES:
-            self.region = None
-            return None
-        x, y, w, h = (int(stats[i, k]) for k in (cv2.CC_STAT_LEFT, cv2.CC_STAT_TOP,
-                                                 cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT))
-        bbox = (x, y, x + w, y + h)
-        if self.region is None or not _overlap(self.region.bbox_tiles, bbox):
-            self.region = Region(t)
-        r = self.region
-        r.mask = labels == i
-        r.bbox_tiles = bbox
-        r.score_mean = float(scores[r.mask].mean())
-        r.history.append((t, area, y, float(cents[i][1])))
-        while r.history[0][0] < t - self.cfg.PERSIST_S:
-            r.history.popleft()
-        return r
 
-    def candidate(self):
-        """The tracked region if it has persisted and is rising or spreading, else None."""
-        r, c = self.region, self.cfg
-        if r is None:
-            return None
+        # Greedy one-to-one matching by IoU (ties broken by overlap area, then oldest track).
+        pairs = []
+        for prev_i, prev in enumerate(self.regions):
+            for det_i, (_, bbox, _, _, _) in enumerate(detected):
+                inter = _overlap_area(prev.bbox_tiles, bbox)
+                if inter > 0:
+                    pairs.append((_iou(prev.bbox_tiles, bbox), inter, -prev.first_t, prev_i, det_i))
+        pairs.sort(reverse=True)
+        matched_prev, matched_det, assignment = set(), set(), {}
+        for _, _, _, prev_i, det_i in pairs:
+            if prev_i not in matched_prev and det_i not in matched_det:
+                matched_prev.add(prev_i)
+                matched_det.add(det_i)
+                assignment[det_i] = self.regions[prev_i]
+
+        next_regions = []
+        for det_i, (area, bbox, comp_mask, top, cy) in enumerate(detected):
+            r = assignment.get(det_i) or Region(t)
+            r.mask = comp_mask
+            r.bbox_tiles = bbox
+            r.score_mean = float(scores[comp_mask].mean())
+            r.history.append((t, area, top, cy))
+            while r.history[0][0] < t - self.cfg.PERSIST_S:
+                r.history.popleft()
+            next_regions.append(r)
+
+        self.regions = next_regions
+        self.region = max(self.regions, key=lambda r: (r.tiles, -r.first_t))
+        return self.region
+
+    def _qualifies(self, r):
+        c = self.cfg
         t_now = r.history[-1][0]
         if t_now - r.first_t < c.PERSIST_S:
-            return None
-        start = r.history[0]
+            return False
         _, area, top, cy = r.history[-1]
-        _, area0, top0, cy0 = start
+        _, area0, top0, cy0 = r.history[0]
         grew = area >= area0 * (1 + c.GROW_FRAC)
         rose = top0 - top >= c.RISE_TILES or cy0 - cy > c.CENTROID_RISE
         if not (grew or rose):
-            return None
+            return False
         window = np.stack([s[r.mask] for _, s in self.recent]).astype(np.float32)
         variation = np.abs(np.diff(window, axis=0))
         r.turbulence = float(variation.mean()) if len(window) > 1 else 0.0
         if r.turbulence < c.MIN_TURBULENCE:
-            return None
+            return False
         # Overlapping bounding boxes can follow a passing object for seconds.
         # Require a persistent group of fluctuating tiles in the current region.
         if c.MIN_ACTIVE_FRAC and c.MIN_TURBULENCE:
             active = (window >= self.t_flag).mean(axis=0) >= c.MIN_ACTIVE_FRAC
             fluctuating = variation.mean(axis=0) >= c.MIN_TURBULENCE
             if np.count_nonzero(active & fluctuating) < c.MIN_TILES:
-                return None
-        return r
+                return False
+        return True
+
+    def candidate(self):
+        """The largest tracked region that has persisted and is rising or spreading, else None."""
+        qualifying = [r for r in self.regions if self._qualifies(r)]
+        if not qualifying:
+            return None
+        best = max(qualifying, key=lambda r: (r.tiles, -r.first_t))
+        self.region = best
+        return best

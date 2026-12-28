@@ -145,3 +145,24 @@ def test_flickering_source_can_spread_without_losing_its_anchor():
         image[image > 0] = 255 if i % 2 else 80
         tracker.update(image, False, i * DT)
     assert tracker.candidate() is not None
+
+
+def test_periodic_larger_distractor_does_not_restart_smoke_track():
+    tracker = RegionTracker()
+    candidate = None
+    for i in range(24):
+        smoke_box = (35 - i // 2, 41, 30, 36)
+        boxes = [smoke_box]
+        if i % 9 == 0 and i > 0:
+            boxes.append((2, 12, 2, 12))  # 100-tile unrelated static blob every 3 s
+        image = frame(*boxes)
+        # Keep the smoke flickering while the distractor stays steady.
+        smoke_slice = image[smoke_box[0]:smoke_box[1], smoke_box[2]:smoke_box[3]]
+        smoke_slice[:] = 255 if i % 2 else 80
+        tracker.update(image, False, i * DT)
+        hit = tracker.candidate()
+        if hit is not None:
+            candidate = hit
+    assert candidate is not None
+    assert abs(candidate.first_t - DT) < 1e-9  # frame 0 raw=80 smooths to 32 < T_FLAG
+    assert candidate.bbox_tiles[0] == 30 and candidate.bbox_tiles[2] == 36
