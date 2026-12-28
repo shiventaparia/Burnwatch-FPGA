@@ -1,56 +1,70 @@
 # BurnWatch FPGA
 
-BurnWatch flags rising or spreading smoke-like regions in fixed-camera video. Its integer reference model scores 3,600 tiles per 1280 × 720 frame using changes in edge strength, luminance and saturation. The runtime suppresses global scene changes and saves an annotated JPEG for each suspect event.
+[![BurnWatch regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/workflows/rtl.yml/badge.svg)](https://github.com/shiventaparia/Burnwatch-FPGA/actions/workflows/rtl.yml)
+[Quick start](START-HERE.md) · [Video results](docs/heldout/RESULTS.md) · [AXI register map](overlays/rtl_sim/AXIS.md) · [Board checks](device/README.md)
 
-## Hardware verification
+BurnWatch looks for rising or spreading smoke-like regions in fixed-camera video. A Python reference model and a handwritten SystemVerilog accelerator score changes in texture, brightness and saturation across an 80 × 45 grid. A suspect event saves an annotated JPEG and a line of JSON for review.
 
-**[AXI4-Stream accelerator](overlays/rtl_sim/AXIS.md)** accepts a 720p RGB frame with pauses between pixels and returns 3,600 scores in 900 packed words. The stream test replays the sparse-update sequence with randomized stalls and checks invalid packets and reset recovery. The combined RTL passed 100 MHz internal timing after routing in Vivado 2022.2. Integration with the Zynq processor and DMA on hardware remains open.
+**Current status** — The software runs locally. The RTL wrapper meets 100 MHz internal timing in Vivado, and the Zynq block design passes a connectivity check. The PYNQ-Z2 bitstream and physical board still need verification. The detector misses smoke and raises false alarms, so treat its output as experimental.
 
-**432,000 exact tile scores across 120 synthetic frames** in a Verilator simulation of the handwritten SystemVerilog core. The bench also checks each tile address, background state, global-change flag, changed-tile count and frame counter. [Frame-by-frame log](overlays/rtl_sim/reports/verilator_extended.txt) · [Testbench](overlays/rtl_sim/tb_tile_engine.sv) · [Board verification guide](device/README.md)
+## Try it without a board
 
-| 40-frame sequence | What it exercises | Result |
-|---|---|---|
-| Default | Synthetic plume, moving foreground, colour rejection and a lighting step | 144,000 scores matched |
-| Sparse updates | Baseline updates every third frame and a second reset at frame 30 | 144,000 scores matched |
-| Register overrides | All ten tuning registers changed, including large weights and a different shift | 144,000 scores matched |
+```sh
+python -m pip install numpy opencv-python
+python burnwatch.py --demo
+```
 
-**100 MHz internal timing closed** for the [standalone core](overlays/rtl_sim/OOC_VALIDATION.md) in Vivado 2022.2 on xc7z020clg400-1. Post-route setup slack was +1.427 ns and hold slack was +0.055 ns. The pipelined core used 1,104 LUTs and 12.5 BRAM tiles. The [Verilator regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49989986875) treats width warnings as errors and recorded **925,217 simulated cycles per frame** with the testbench memory interface. After the raster scan, the core emits all 3,600 scores in consecutive clocks. The testbench also interrupts pixel processing and score writeback to verify reset recovery. Board I/O timing, DDR throughput and the separate HLS-based PYNQ overlay still need hardware validation.
+The synthetic demo processes 48 frames and raises one suspect event at about 7.7 seconds. Open the printed folder under `runs/` to see the image and `events.jsonl`. For your own footage, run `python burnwatch.py --video scene.mp4 --view` or `python burnwatch.py --camera 0 --view`. Press **Q** to stop.
 
-The table measures arithmetic agreement with Python. See [labelled video results](docs/test_table.md) for smoke detection performance.
+![Synthetic smoke patch over a checkerboard on the left and the corresponding flagged tiles on the right](docs/golden_test1.png)
 
-### Reproduce the hardware checks
+*The [first scoring test](tests/test_golden.py) shows which tiles respond to a blurred grey patch. An alert also requires a region to persist, rise or spread, and flicker.*
 
-With Vivado on PATH, run `vivado -mode batch -source overlays/rtl_sim/implement_core_ooc.tcl` from the repository root. See the [core guide](overlays/rtl_sim/README.md) for reports and checkpoints.
+## What the detector caught
 
-On Linux with Python, NumPy, OpenCV, Verilator 5, make and a C++ toolchain, run the following from the repository root. The regression runs both the standalone and stream testbenches. It generates about 450 MB of vectors under runs/rtl and fails on any mismatch.
+The [held-out evaluation](docs/heldout/RESULTS.md) uses 32 public clips with unchanged thresholds. Both rows are software runs of the reference model. The full-resolution mode uses the input geometry of the FPGA.
 
-~~~sh
-python tools/verify_rtl.py
-python board_check.py runs/rtl/vectors/synthetic-u3 --reference --report runs/reference.json
-~~~
+| Mode | Input | Smoke clips with an alarm | Non-smoke clips with an alarm |
+|---|---|---:|---:|
+| ARM-fast, 8 × 8 tiles | 640 × 360 | 6 / 8 | 7 / 24 |
+| Full, 16 × 16 tiles | 1280 × 720 | 5 / 8 | 5 / 24 |
 
-The second command checks fixture replay on the CPU. For the PYNQ test, use the [paired ARM and PL commands](device/README.md) and retain the overlay hashes with the timing reports.
+An alarm anywhere in a smoke clip counts in this table. The supplied visual review placed three of the six ARM-fast boxes clearly on smoke. The recordings lack onset times, so the table cannot establish detection delay. The [earlier 28-clip evaluation](docs/test_table.md) used the tuning set and different labels.
 
-## Run
+## How it works
 
-Install NumPy and OpenCV, then run `python burnwatch.py --demo`. For recordings, cameras, PYNQ HDMI input and optional cloud delivery, see the [quick start](START-HERE.md).
+1. The [shared pipeline](detector/pipeline.py) samples about three frames per second of source time. Live capture, clip evaluation and replay use the same tracking and alert logic.
+2. The [integer scorer](detector/golden.py) compares each tile against its background. A large scene-wide change suppresses detection for that frame. See the [datapath](docs/fpga_datapath.svg).
+3. The [tracker](detector/regions.py) follows connected tiles. The [state machine](detector/state.py) limits repeat uploads and can re-arm after a missing verdict once the region has cleared. [Cloud verification](cloud/README.md) is optional.
 
-## Components
+## FPGA verification
 
-| Component | Implementation and validation |
+The [AXI4-Stream core](overlays/rtl_sim/AXIS.md) accepts 921,600 packed RGB words and returns 3,600 scores in 900 words. AXI4-Lite exposes the tuning registers, status and interrupts. A malformed packet can be discarded while retaining the learned background.
+
+| Check | Evidence |
 |---|---|
-| Video runtime | Camera, file and deterministic demo inputs, persistent region tracking, JSONL event logs and annotated JPEG evidence. |
-| PYNQ-Z2 | Base overlay HDMI capture feeds the ARM reference model. Board validation is pending. A memory-fed overlay build script and AXI driver are included for video and USB-camera inputs. Bitstream generation and on-board validation are pending. |
-| FPGA datapath | [Vitis HLS](hls/README.md), [standalone RTL and implementation reports](overlays/rtl_sim/README.md), and a [ZedBoard VIO project](zedboard/README.md). |
-| Optional AWS delivery | Uploads original suspect frames to S3. Lambda requests a Qwen3.5-9B verdict, writes a DynamoDB item, publishes an IoT verdict and requests an SNS alert for confirmed labels. Tests exercise this path with mocked service clients. |
-| Design | [Wire formats and fixed-point specification](docs/contracts.md), [architecture diagrams](docs/README.md) and [project plan](BUILD_PLAN.md). |
+| Arithmetic | The [standalone and stream run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749/job/161616140279) matched 432,000 standalone scores across 120 synthetic frames and 144,000 scores across 40 stalled transfers of full frames. |
+| Stream and register control | The [AXI4-Lite run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749/job/161616140507) matched 259,200 more scores across 72 frames and recovered from 21 malformed packets. [Formal checks](formal/README.md) cover handshake properties. |
+| Routed RTL wrapper | Vivado 2022.2 on xc7z020clg400-1 reports [setup +1.187 ns and hold +0.029 ns](overlays/rtl_sim/reports/axil_timing_summary.rpt) at 100 MHz. [Utilization](overlays/rtl_sim/reports/axil_utilization.rpt) is 1,330 LUTs, 1,233 registers, 13.5 BRAM tiles and 2 DSPs. |
+| System integration | The [PYNQ-Z2 design](overlays/build_axis_pynq.tcl) connects the Zynq processor, AXI DMA and handwritten RTL. The [board checker](device/README.md) supports both this path and the separate [Vitis HLS](hls/README.md) overlay. |
 
-## Validation
+Internal timing excludes board I/O and DDR transfers. The [ZedBoard VIO project](zedboard/README.md) is a separate hardware demonstration.
 
-Run `python -m pip install -r requirements-laptop.txt` and `python -m pytest -q` from the repository root. The synthetic demo exercises the detector and evidence writer. Field accuracy, live cloud delivery and end-to-end hardware performance require measurements with the target installation.
+## Reproduce the checks
 
-The live runner uses the collaboration's region tracker (persistence, growth or rise, and score fluctuation). Its offline state machine, clip evaluator, replay viewer and labelled results are included. The [original 28-clip evaluation](docs/test_table.md) recorded suspects in 8 of 19 smoke clips and 2 of 9 negative clips. These are offline results from the shared project. The source videos are distributed separately.
+```sh
+python -m pip install -r requirements-laptop.txt
+python -m pytest -q
+```
 
-The complete collaborative revision is pinned as a Git submodule at `upstream/Burnwatch`. Run `git submodule update --init` to check out its original files and history alongside this version.
+On Linux with Verilator 5, make and a C++ toolchain, run the following from the repository root. Allow about 1 GB for generated vectors and builds.
 
-Developed from the [original BurnWatch project](https://github.com/sushant-mishra-dtu/Burnwatch). See [LICENSE](LICENSE).
+```sh
+python tools/verify_rtl.py
+python tools/verify_axil.py
+python board_check.py runs/rtl/vectors/synthetic-u3 --reference --report runs/reference.json
+```
+
+See [Vivado commands and reports](overlays/rtl_sim/AXIS.md), [public clip reproduction](docs/heldout/RESULTS.md), and [wire formats](docs/contracts.md).
+
+Developed from the [original BurnWatch project](https://github.com/sushant-mishra-dtu/Burnwatch). Run `git submodule update --init` to check out its pinned revision in `upstream/Burnwatch`. See [LICENSE](LICENSE).

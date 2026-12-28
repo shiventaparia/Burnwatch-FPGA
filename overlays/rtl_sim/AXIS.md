@@ -58,14 +58,48 @@ is its block-design top. Driver: `device/axis_engine.py`.
 | 0x28 | FRAMES | frames since baseline reset |
 | 0x2C | VERSION | 0x42570001 |
 
-Tests: `python tools/verify_axil.py` (golden frames, random registers and stalls,
-faulty packets). Handshake proofs: [formal](../../formal/README.md). Block design:
-`overlays/build_axis_pynq.tcl`, which has **never been run**.
+Write address and data can arrive in either order. The slave asserts both READY
+signals together after observing both VALID signals. A master must hold its
+payloads until acceptance. Acknowledge stale interrupts before starting a frame.
+STATUS.done stays high until IRQ_STATUS bit 0 is acknowledged.
 
-## Measured evidence
+### Current wrapper verification
 
-These reports are from the RTL **before** the abort path and AXI4-Lite wrapper
-were added. They do not describe the current design.
+The [AXI4-Lite regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749/job/161616140507)
+compared 72 valid frames (259,200 scores) with Python across three seeds. It
+also injected 21 malformed packets, including a fault on a pending baseline
+reset. All 72 completion interrupts and 21 error interrupts were observed.
+The [formal checks](../../formal/README.md) cover handshake properties with
+the arithmetic core replaced by a stub.
+
+Vivado 2022.2 routed `burnwatch_top` on xc7z020clg400-1 with a 10 ns clock.
+The build includes the scoring engine, packet buffers and AXI4-Lite wrapper.
+
+| Metric | Post-route |
+|---|---:|
+| Setup / hold slack | +1.187 / +0.029 ns |
+| Pulse-width slack | +3.750 ns |
+| Failing setup / hold endpoints | 0 / 0 |
+| Unconstrained internal endpoints | 0 |
+| Fully routed / routable nets | 2,233 / 2,233 |
+| Slice LUTs / flip-flops | 1,330 / 1,233 |
+| Block RAM tiles / DSPs | 13.5 / 2 |
+
+[Timing](reports/axil_timing_summary.rpt) · [Utilization](reports/axil_utilization.rpt) · [Routing](reports/axil_route_status.rpt) · [DRC](reports/axil_drc.rpt) · [Batch result](reports/axil_result.txt)
+
+The standalone build omits the processing system, hence the ZPS7-1 warning.
+The 81 inputs and 73 outputs without delay constraints are outside this
+internal timing check. Run these commands from the repository root.
+
+```sh
+python tools/verify_axil.py
+vivado -mode batch -source overlays/rtl_sim/implement_axis_ooc.tcl -tclargs axil
+vivado -mode batch -source overlays/build_axis_pynq.tcl -tclargs validate
+```
+
+### Earlier stream-only implementation
+
+The following reports predate the abort path and AXI4-Lite wrapper.
 
 Vivado 2022.2, xc7z020clg400-1, 10 ns, out-of-context implementation of
 `burnwatch_axis` including the scoring engine and score memory.
@@ -103,5 +137,11 @@ exclusion and sticky faults. These are simulation checks, not formal proofs.
 
 ## PYNQ-Z2 integration boundary
 
-The reports above are out-of-context builds of `burnwatch_axis` alone. The full
-overlay (PS7, DMA, DDR, system timing, bitstream) has not been built or tested.
+Vivado 2022.2 passed `validate_bd_design` for the [block design](../build_axis_pynq.tcl)
+without a board preset. GP0 controls the DMA and accelerator. MM2S and S2MM
+share the HP0 memory port. Vivado propagated the active-low PS reset. Use
+single register accesses on the control bus as its low-area SmartConnect
+does not support WRAP bursts.
+
+Board-specific DDR configuration, system timing, bitstream generation and
+[physical board replay](../../device/README.md) remain unverified.

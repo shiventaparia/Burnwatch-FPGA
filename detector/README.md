@@ -1,10 +1,11 @@
 # detector/
 
-The integer reference model for the tile scoring core, plus the ARM-side region tracker and alert state machine that turn its scores into events. The device loop that runs them on the PYNQ is not written yet.
+The integer reference model scores tiles. The ARM-side region tracker and alert state machine turn those scores into events.
 
 | File | Current role |
 |---|---|
 | `config.py` | Frozen `Params` dataclass (the HLS registers), geometry, range validation, and `ArmParams` for regions/state |
+| `pipeline.py` | Source-time sampling, RGB preparation and shared engine, tracker and state-machine processing |
 | `golden.py` | **The specification:** integer pixel features, tile means, score/gate logic, baseline updates and serialized state |
 | `regions.py` | `RegionTracker`: smooths scores, keeps the largest 8-connected flagged component, tracks it, and reports a candidate when it persists, rises or spreads, and flickers (smoke is turbulent; ghosts and standing people are not) |
 | `state.py` | `StateMachine`: CLEAR / SUSPECT / CONFIRMED / REJECTED; returns actions (upload, ignore, rebaseline, verdict_timeout) and never executes them |
@@ -22,4 +23,4 @@ The integer reference model for the tile scoring core, plus the ARM-side region 
 
 `regions.py` and `state.py` use floats; they never go to hardware. Time is always passed in, so tests drive them with a fake clock.
 
-Planned but absent from this checkout: a PYNQ driver that swaps the reference engine for a live PL engine, and the device loop that runs all three.
+[`burnwatch.py`](../burnwatch.py) selects the software, HLS or AXI DMA engine. The [offline evaluator](../tools/eval_clips.py) and [replay viewer](../tools/replay_viewer.py) use the same pipeline. See the [board checks](../device/README.md) for hardware validation.

@@ -3,8 +3,11 @@
 | File | Purpose | Status |
 |---|---|---|
 | [`contracts.md`](contracts.md) | Shared MQTT, JSON, S3, UDP, detector and vector formats | Active contract/specification |
+| [`heldout/RESULTS.md`](heldout/RESULTS.md) | Public video evaluation with unchanged thresholds and per-clip results | 32 clips, two tile sizes |
+| [`test_table.md`](test_table.md) | Historical FIRESENSE and phone-recording evaluation | 28 tuning clips |
+| [AXI interface and verification](../overlays/rtl_sim/AXIS.md) | Register map, packet recovery and routed timing reports | RTL simulation and out-of-context implementation |
 | [`architecture.mmd`](architecture.mmd) | Mermaid source for the current/intended system boundary | Source |
-| [`architecture.svg`](architecture.svg) | Rendered architecture diagram used by the root README | Generated from Mermaid |
+| [`architecture.svg`](architecture.svg) | Original architecture diagram | Generated from Mermaid |
 | [`fpga_datapath.mmd`](fpga_datapath.mmd) | Mermaid source for the integer scoring datapath | Source |
 | [`fpga_datapath.svg`](fpga_datapath.svg) | Rendered PL datapath diagram | Generated from Mermaid |
 | [`validation.mmd`](validation.mmd) | Mermaid source for the evidence/validation ladder | Source |
@@ -14,4 +17,4 @@
 | [`images/`](images/) | Attached RTL waveform, datapath and placement screenshots | Added project evidence |
 | [`../research_notes/BurnWatch citable sources/delhi_policy_and_data.md`](../research_notes/BurnWatch%20citable%20sources/delhi_policy_and_data.md) | Delhi policy/source-apportionment citations | Source register |
 
-There are currently no checked-in `results.md`, `test_table.md` or `sources.md`. Do not create fabricated benchmark tables: use the validation reports and research source register until those measurements are produced.
+See the [board verification guide](../device/README.md) for the measurements still needed on a physical PYNQ-Z2.

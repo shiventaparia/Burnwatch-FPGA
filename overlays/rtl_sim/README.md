@@ -15,7 +15,7 @@ P8 HLS/AXI overlay and P9 board verification remain separate work.
 
 ## DMA packet interface
 
-Use [burnwatch_axis](AXIS.md) for a source with input gaps or a destination that can pause. The default tile_engine mode below assumes continuous pixels and an always-ready sink. The simulation command now runs both tops.
+Use [burnwatch_axis](AXIS.md) for a source with input gaps or a destination that can pause. The default tile_engine mode below assumes continuous pixels and an always-ready sink. The simulation command runs both tops. Run `python tools/verify_axil.py` separately to exercise the AXI4-Lite register wrapper, interrupts and baseline-preserving packet recovery. The [latest routed reports](AXIS.md#current-wrapper-verification) include the full RTL wrapper.
 
 ## Data path and latency
 
