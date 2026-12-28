@@ -34,11 +34,15 @@ class Fake:
         return {ax.VERSION_REG: ax.VERSION, ax.STATUS: self.status}.get(a, self.regs.get(a, 0))
 
     def write(self, a, v):
-        if a == ax.CTRL and v & ax.CLEAR_ERROR:
+        if a == ax.CTRL and v & ax.ABORT_INPUT:
+            self.log.append("abort")
+            self.status = ax.ERROR
+        elif a == ax.CTRL and v & ax.CLEAR_ERROR:
             self.status = ax.IDLE
             self.log.append("clear")
         elif a == ax.CTRL:
             assert self.out is not None, "start before the receiver was armed"
+            self.status = 0
         else:
             self.regs[a] = v
 
@@ -87,13 +91,68 @@ def test_matches_golden_and_recovers_without_losing_baselines():
         assert fake.regs[ax.FLAGS] & 1 == (n == 0)      # no reset after the fault
 
 
-def test_timeout_prevents_reuse_of_in_flight_buffers(monkeypatch):
+def test_stalled_input_retries_once_and_keeps_learned_background(monkeypatch):
+    monkeypatch.setattr(ax, "TIMEOUT_S", 0)
+    fake = Fake()
+    engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
+    reference = TileEngine()
+    base, changed, *_ = frames()
+    engine.step(base)
+    reference.step(base)
+    attempts = []
+
+    def stall_once(buf):
+        attempts.append(fake.regs[ax.FLAGS])
+        if len(attempts) > 1:
+            fake.send(buf)
+
+    fake.axi_dma_0.sendchannel.transfer = stall_once
+    actual = engine.step(changed, False)
+    expected = reference.step(changed, False)
+    assert fake.log == ["abort", "dma_reset", "dma_reset", "start", "start", "clear"]
+    assert attempts == [0, 0] and not engine.active
+    assert np.array_equal(actual[0], expected[0]) and actual[1:] == expected[1:]
+
+
+def test_repeated_input_timeout_is_bounded_and_engine_is_reusable(monkeypatch):
+    monkeypatch.setattr(ax, "TIMEOUT_S", 0)
     fake = Fake()
     engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
     fake.axi_dma_0.sendchannel.transfer = lambda buf: None
+    rgb = np.zeros((720, 1280, 3), np.uint8)
+    with pytest.raises(ax.InputFrameDropped, match="stalled twice"):
+        engine.step(rgb)
+    assert fake.log.count("abort") == 2 and not engine.active and engine.reset_pending
+    fake.axi_dma_0.sendchannel.transfer = fake.send
+    engine.step(rgb)
+    assert fake.regs[ax.FLAGS] & 1 and not engine.reset_pending
+
+
+def test_completion_racing_abort_never_replays_frame(monkeypatch):
+    monkeypatch.setattr(ax, "TIMEOUT_S", 0)
+    fake = Fake()
+    engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
+    fake.axi_dma_0.sendchannel.transfer = lambda buf: fake.log.append("send")
+
+    def complete_on_abort(a, v):
+        if a == ax.CTRL and v & ax.ABORT_INPUT:
+            fake.send(engine.frame)
+        else:
+            fake.write(a, v)
+
+    fake.burnwatch_0.write = complete_on_abort
+    engine.step(np.zeros((720, 1280, 3), np.uint8))
+    assert fake.log == ["send"] and not engine.active
+
+
+def test_unacknowledged_timeout_prevents_reuse_of_in_flight_buffers(monkeypatch):
+    fake = Fake()
+    engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
+    fake.axi_dma_0.sendchannel.transfer = lambda buf: None
+    fake.burnwatch_0.write = lambda a, v: None if a == ax.CTRL and v == ax.ABORT_INPUT else fake.write(a, v)
     monkeypatch.setattr(ax, "TIMEOUT_S", 0)
     rgb = np.zeros((720, 1280, 3), np.uint8)
-    with pytest.raises(TimeoutError, match="Core timed out"):
+    with pytest.raises(TimeoutError, match="No abort acknowledgement"):
         engine.step(rgb)
     engine.close()
     assert engine.active and engine.frame is not None
@@ -109,3 +168,21 @@ def test_wrong_frame_geometry_and_double_close():
     engine.close()
     with pytest.raises(RuntimeError, match="closed"):
         engine.step(None)
+
+
+def test_v1_overlay_is_rejected_before_allocating_dma():
+    fake = Fake()
+    fake.burnwatch_0.read = lambda a: 0x42570001
+    with pytest.raises(RuntimeError, match="register map"):
+        ax.AxisEngine("old.bit", Params(), overlay=fake, allocate=None)
+
+
+def test_dma_stalled_after_commit_never_replays_or_releases(monkeypatch):
+    monkeypatch.setattr(ax, "TIMEOUT_S", 0)
+    fake = Fake()
+    fake.axi_dma_0.recvchannel.idle = False
+    engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
+    with pytest.raises(TimeoutError, match="after scoring"):
+        engine.step(np.zeros((720, 1280, 3), np.uint8))
+    engine.close()
+    assert not fake.log and engine.active and engine.frame is not None

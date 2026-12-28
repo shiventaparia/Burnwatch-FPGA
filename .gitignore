@@ -16,6 +16,7 @@ device/certs/
 
 # Big or regenerated test data
 testdata/clips/
+testdata/field/
 testdata/golden/
 *.npy
 

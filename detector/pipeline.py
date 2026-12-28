@@ -60,8 +60,8 @@ class Pipeline:
         """Process one sampled frame. Returns everything a caller may want to log or draw."""
         # Both engines are fed at the same rate, so both use the sampled-rate cadence, not UPDATE_EVERY_PL.
         update = self.frame_no % self.params.UPDATE_EVERY_ARM == 0
-        self.frame_no += 1
         scores, gate, changed = self.engine.step(rgb, update)
+        self.frame_no += 1
         now = self.epoch + t
         region = self.tracker.update(scores, gate, now)
         candidate = None if gate else self.tracker.candidate()

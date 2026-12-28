@@ -2,7 +2,7 @@
 // One AXI DMA packet per image. Configuration is sampled on ap_start.
 // After protocol_error: reset the DMA, then pulse clear_error. Learned baselines are kept (ap_rst_n wipes them).
 module burnwatch_axis (
-    input wire ap_clk, ap_rst_n, ap_start, reset, update_this_frame, clear_error,
+    input wire ap_clk, ap_rst_n, ap_start, reset, update_this_frame, clear_error, abort_input,
     input wire [3:0] k_slow, k_fast,
     input wire [7:0] w_edge, w_grey, t_flag, sat_max,
     input wire [4:0] score_shift,
@@ -63,7 +63,10 @@ module burnwatch_axis (
         end else begin
             ap_done <= 0;
             if (start) busy <= 1;
-            if (malformed) protocol_error <= 1;
+            // Quarantine a stalled input exactly like a malformed packet. Only
+            // PIXELS is cancellable: after that, baseline writes must complete
+            // and an offered output word must remain stable under backpressure.
+            if (malformed || (abort_input && busy && ready)) protocol_error <= 1;
             else if (clear_error && protocol_error) begin
                 protocol_error <= 0;
                 busy <= 0;

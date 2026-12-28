@@ -21,7 +21,7 @@ module tb_axis;
         cycles <= cycles+1;
         if(cycles>60000000) $fatal(1,"AXIS watchdog");
     end
-    burnwatch_axis dut(.k_slow(4'd6),.k_fast(4'd0),.w_edge(8'd4),.w_grey(8'd4),
+    burnwatch_axis dut(.abort_input(1'b0),.k_slow(4'd6),.k_fast(4'd0),.w_edge(8'd4),.w_grey(8'd4),
         .score_shift(5'd8),.t_flag(8'd40),.sat_max(8'd40),.sat_tol(16'd1024),
         .t_global(16'd6144),.gate_tiles(12'd1440),.*);
 

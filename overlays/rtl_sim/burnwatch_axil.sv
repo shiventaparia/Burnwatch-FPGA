@@ -32,7 +32,7 @@ module burnwatch_axil (
     localparam [3:0] CTRL = 0, STATUS = 1, IRQ_EN = 2, IRQ_STATUS = 3, FLAGS = 4, KSHIFT = 5,
                      WEIGHTS = 6, THRESH = 7, GATE = 8, CHANGED = 9, FRAMES = 10, VERSION = 11;
 
-    logic ap_start, clear_error, error_seen;
+    logic ap_start, clear_error, abort_input, error_seen;
     logic [1:0] irq_en, irq_status;
     logic [31:0] flags, kshift, weights, thresh, gate;
     wire gate_out, ap_idle, ap_done, protocol_error;
@@ -63,7 +63,7 @@ module burnwatch_axil (
     always_ff @(posedge ap_clk) begin
         if (!ap_rst_n) begin
             s_axi_bvalid <= 0; s_axi_rvalid <= 0; ap_start <= 0; clear_error <= 0; error_seen <= 0;
-            irq_en <= 0; irq_status <= 0; write_ready <= 0;
+            irq_en <= 0; irq_status <= 0; write_ready <= 0; abort_input <= 0;
             // Defaults match detector/config.py Params.
             flags <= 32'h2; kshift <= 32'h0006; weights <= 32'h0008_0404;
             thresh <= 32'h0400_2828; gate <= 32'h05A0_1800;
@@ -71,6 +71,7 @@ module burnwatch_axil (
             write_ready <= !write_ready && !s_axi_bvalid && s_axi_awvalid && s_axi_wvalid;
             ap_start <= 0;
             clear_error <= 0;
+            abort_input <= 0;
             error_seen <= protocol_error;
             irq_status <= (irq_status & ~ack) | events;      // a new event beats a simultaneous clear
             if (s_axi_bready) s_axi_bvalid <= 0;
@@ -81,6 +82,7 @@ module burnwatch_axil (
                     CTRL: if (s_axi_wstrb[0]) begin
                         ap_start <= s_axi_wdata[0];          // ignored unless idle
                         clear_error <= s_axi_wdata[1];
+                        abort_input <= s_axi_wdata[2];
                     end
                     IRQ_EN: if (s_axi_wstrb[0]) irq_en <= s_axi_wdata[1:0];
                     FLAGS: flags <= merge(flags);
@@ -104,7 +106,7 @@ module burnwatch_axil (
                     GATE: s_axi_rdata <= gate;
                     CHANGED: s_axi_rdata <= {20'b0, changed_out};
                     FRAMES: s_axi_rdata <= frame_count;
-                    VERSION: s_axi_rdata <= 32'h4257_0001;
+                    VERSION: s_axi_rdata <= 32'h4257_0002;
                     default: s_axi_rdata <= 0;
                 endcase
             end

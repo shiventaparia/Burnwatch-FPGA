@@ -51,6 +51,8 @@ The HDMI check proves input capture only. It does not prove smoke detection, FPG
 
 ## Troubleshooting
 
+For the handwritten RTL, pair this driver with a version 2 bitstream and matching HWH. It checks register `0x2C` for `0x42570002` before allocating buffers. An old overlay must be rebuilt. See [stalled input recovery](../overlays/rtl_sim/AXIS.md#stalled-input-recovery) for timeout handling and limits.
+
 - **Stuck at "configure() BLOCKS"**: there's no lock. The laptop output must be exactly 1280 × 720 @ 60 Hz. Press `Ctrl-C`; if that doesn't return, `sudo pkill -f hdmi_check` from a second SSH session.
 - **Extend, not Duplicate.** Duplicate forces the laptop panel's mode onto HDMI and mirrors the desktop into the feed.
 - **Try another cable** or another HDMI port/adapter. Turn off HDR and variable refresh rate for that display.

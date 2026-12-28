@@ -21,6 +21,8 @@ The integer reference model scores tiles. The ARM-side region tracker and alert 
 - flagged-tile baseline freeze;
 - deterministic Q8 baseline state for RTL/vector comparison.
 
-`regions.py` and `state.py` use floats; they never go to hardware. Time is always passed in, so tests drive them with a fake clock.
+`regions.py` and `state.py` run in software. Time is passed in so tests can use a fake clock.
+
+The tracker checks for a persistent source after applying the original geometry and flicker checks. At least `MIN_TILES` tiles in the current component must each fluctuate and be active in at least `MIN_ACTIVE_FRAC` of recent non-gated samples. This rejects an object that keeps moving across fresh tiles even if its bounding boxes overlap. Set `MIN_ACTIVE_FRAC=0` to replay the earlier rule. Setting `MIN_TURBULENCE=0` disables both fluctuation tests for geometry-only experiments.
 
 [`burnwatch.py`](../burnwatch.py) selects the software, HLS or AXI DMA engine. The [offline evaluator](../tools/eval_clips.py) and [replay viewer](../tools/replay_viewer.py) use the same pipeline. See the [board checks](../device/README.md) for hardware validation.

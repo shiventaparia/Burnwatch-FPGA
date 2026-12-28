@@ -1,12 +1,14 @@
 # Run BurnWatch locally
 
-From this folder, install the two runtime dependencies with `python -m pip install numpy opencv-python`.
+From this folder, install the two runtime dependencies with `python -m pip install -r requirements/video.txt`. The [CI environment](requirements/README.md) uses Python 3.12.
 
 | Input | Command |
 |---|---|
 | Synthetic rising grey patch | `python burnwatch.py --demo` |
 | USB or laptop camera | `python burnwatch.py --camera 0 --view` |
 | Recorded clip | `python burnwatch.py --video "C:\videos\scene.mp4" --view` |
+
+Run `python tools/synthetic_regression.py` for a camera-free check of sustained motion, a brief flash, an empty view and a rising smoke-like patch. See the [field validation guide](docs/field-validation.md) for the separate real-camera recorder and dataset splits.
 
 Keep the camera fixed and start with a clear view so the reference model can learn the background. Press Q in the preview to stop. Omit --view for batch processing. Every run creates its own folder under runs with an events.jsonl log and one annotated JPEG per suspect event. Timestamps are seconds from the start of the input. Choose a different results directory with --output.
 

@@ -1,0 +1,330 @@
+{
+ "source": "public",
+ "split": "regression",
+ "tile": 16,
+ "summary": {
+  "smoke_detected": "5/8",
+  "clean_clips_alarmed": "5/24",
+  "precision": 0.5,
+  "recall": 0.62,
+  "false_alarms_per_hour": 8.4,
+  "clean_minutes": 35.5,
+  "alarm_times_s": [
+   6.7,
+   7.0,
+   16.0,
+   19.7,
+   38.3
+  ]
+ },
+ "clips": [
+  {
+   "clip": "furg/Car1",
+   "label": "smoke",
+   "seconds": 20.7,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.14,
+   "motion": 12.0
+  },
+  {
+   "clip": "furg/car2",
+   "label": "smoke",
+   "seconds": 29.7,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.04,
+   "motion": 0.2
+  },
+  {
+   "clip": "furg/car3",
+   "label": "smoke",
+   "seconds": 29.7,
+   "alarms": [
+    6.7
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.03,
+   "motion": 0.6
+  },
+  {
+   "clip": "furg/case2_car",
+   "label": "smoke",
+   "seconds": 30.7,
+   "alarms": [
+    7.0
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.15,
+   "motion": 3.6
+  },
+  {
+   "clip": "furg/case2_house",
+   "label": "smoke",
+   "seconds": 30.0,
+   "alarms": [
+    16.0
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.32,
+   "motion": 64.2
+  },
+  {
+   "clip": "furg/hand_held_winnebago",
+   "label": "smoke",
+   "seconds": 38.7,
+   "alarms": [
+    38.3
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.27,
+   "motion": 74.2
+  },
+  {
+   "clip": "furg/house5",
+   "label": "smoke",
+   "seconds": 29.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 0.4
+  },
+  {
+   "clip": "furg/house6",
+   "label": "smoke",
+   "seconds": 29.7,
+   "alarms": [
+    19.7
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.0,
+   "motion": 0.1
+  },
+  {
+   "clip": "furg/case2_outside",
+   "label": "other",
+   "seconds": 30.7,
+   "alarms": [],
+   "stage": "gated_out",
+   "gated_frac": 0.68,
+   "motion": 111.2
+  },
+  {
+   "clip": "furg/cleaner",
+   "label": "other",
+   "seconds": 119.4,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.34,
+   "motion": 2.0
+  },
+  {
+   "clip": "furg/coolerbot",
+   "label": "other",
+   "seconds": 89.7,
+   "alarms": [
+    29.7
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.14,
+   "motion": 41.5
+  },
+  {
+   "clip": "furg/icra",
+   "label": "other",
+   "seconds": 61.7,
+   "alarms": [
+    11.7
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.42,
+   "motion": 44.2
+  },
+  {
+   "clip": "furg/non_fire_patrolbot_onboard",
+   "label": "other",
+   "seconds": 11.3,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.23,
+   "motion": 6.7
+  },
+  {
+   "clip": "furg/rover",
+   "label": "other",
+   "seconds": 85.0,
+   "alarms": [
+    6.3
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.17,
+   "motion": 2.5
+  },
+  {
+   "clip": "intel/bolt-detection",
+   "label": "other",
+   "seconds": 30.0,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.0,
+   "motion": 19.7
+  },
+  {
+   "clip": "intel/bolt-multi-size-detection",
+   "label": "other",
+   "seconds": 98.0,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.01,
+   "motion": 127.8
+  },
+  {
+   "clip": "intel/bottle-detection",
+   "label": "other",
+   "seconds": 39.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 0.1
+  },
+  {
+   "clip": "intel/car-detection",
+   "label": "other",
+   "seconds": 30.0,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.11,
+   "motion": 1.6
+  },
+  {
+   "clip": "intel/classroom",
+   "label": "other",
+   "seconds": 32.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 0.1
+  },
+  {
+   "clip": "intel/driver-action-recognition",
+   "label": "other",
+   "seconds": 418.3,
+   "alarms": [
+    57.0
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.02,
+   "motion": 0.3
+  },
+  {
+   "clip": "intel/face-demographics-walking-and-pause",
+   "label": "other",
+   "seconds": 90.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.02,
+   "motion": 0.1
+  },
+  {
+   "clip": "intel/face-demographics-walking",
+   "label": "other",
+   "seconds": 60.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 0.1
+  },
+  {
+   "clip": "intel/fruit-and-vegetable-detection",
+   "label": "other",
+   "seconds": 60.3,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.0,
+   "motion": 0.3
+  },
+  {
+   "clip": "intel/head-pose-face-detection-female-and-male",
+   "label": "other",
+   "seconds": 143.0,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 1.1
+  },
+  {
+   "clip": "intel/head-pose-face-detection-female",
+   "label": "other",
+   "seconds": 134.3,
+   "alarms": [
+    38.0
+   ],
+   "stage": "alarm",
+   "gated_frac": 0.01,
+   "motion": 1.7
+  },
+  {
+   "clip": "intel/head-pose-face-detection-male",
+   "label": "other",
+   "seconds": 133.3,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 1.8
+  },
+  {
+   "clip": "intel/one-by-one-person-detection",
+   "label": "other",
+   "seconds": 139.0,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 0.3
+  },
+  {
+   "clip": "intel/people-detection",
+   "label": "other",
+   "seconds": 49.3,
+   "alarms": [],
+   "stage": "not_persistent",
+   "gated_frac": 0.0,
+   "motion": 0.0
+  },
+  {
+   "clip": "intel/person-bicycle-car-detection",
+   "label": "other",
+   "seconds": 53.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 1.8
+  },
+  {
+   "clip": "intel/store-aisle-detection",
+   "label": "other",
+   "seconds": 65.3,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 0.0
+  },
+  {
+   "clip": "intel/worker-zone-detection",
+   "label": "other",
+   "seconds": 75.7,
+   "alarms": [],
+   "stage": "not_turbulent",
+   "gated_frac": 0.0,
+   "motion": 1.0
+  },
+  {
+   "clip": "opencv/vtest",
+   "label": "person",
+   "seconds": 79.4,
+   "alarms": [],
+   "stage": "not_growing",
+   "gated_frac": 0.0,
+   "motion": 0.1
+  }
+ ]
+}

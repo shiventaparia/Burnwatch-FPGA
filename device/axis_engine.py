@@ -11,11 +11,15 @@ from tools.contracts import pack_rgb_words
 
 CTRL, STATUS, IRQ_STATUS, FLAGS, KSHIFT, WEIGHTS, THRESH, GATE, CHANGED = (
     0x00, 0x04, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24)
-START, CLEAR_ERROR = 1, 2                      # CTRL
+START, CLEAR_ERROR, ABORT_INPUT = 1, 2, 4      # CTRL
 IDLE, DONE, ERROR, GATED = 1, 2, 4, 8          # STATUS
-VERSION_REG, VERSION = 0x2C, 0x42570001
+VERSION_REG, VERSION = 0x2C, 0x42570002
 MM2S_DMACR, S2MM_DMACR, DMA_RESET = 0x00, 0x30, 4
 TIMEOUT_S = 5
+
+
+class InputFrameDropped(TimeoutError):
+    """The input stalled twice, but DMA and the scoring core are ready for a new frame."""
 
 
 def register_words(p):
@@ -67,23 +71,44 @@ class AxisEngine:
             raise ValueError(f"Expected a {IMG_H}x{IMG_W} RGB frame")
         self.frame[:] = pack_rgb_words(rgb)
         self.frame.flush()
-        self.ip.write(FLAGS, int(self.reset_pending) | int(update_this_frame) << 1)
-        self.ip.write(IRQ_STATUS, 3)
-        self.active = True
-        self.dma.recvchannel.transfer(self.scores)     # arm the receiver before any input
-        self.ip.write(CTRL, START)
-        self.dma.sendchannel.transfer(self.frame)
-        _wait(lambda: self.ip.read(STATUS) & (DONE | ERROR), "Core timed out")
-        status = self.ip.read(STATUS)
-        if status & ERROR:
+        flags = int(self.reset_pending) | int(update_this_frame) << 1
+        # One retry of the same packed input is safe only when the core
+        # acknowledged a drop before baseline writeback started.
+        for attempt in range(2):
+            status, timed_out = self._transfer(flags)
+            if not status & ERROR:
+                break
             self._recover()
-            raise RuntimeError("AXI protocol error: frame dropped, baselines kept")
-        _wait(lambda: self.dma.sendchannel.idle and self.dma.recvchannel.idle, "DMA timed out")
+            if not timed_out:
+                raise RuntimeError("AXI protocol error: frame dropped, baselines kept")
+            if attempt:
+                raise InputFrameDropped("Pixel input stalled twice. Frame dropped, baselines kept.")
+        _wait(lambda: self.dma.sendchannel.idle and self.dma.recvchannel.idle, "DMA timed out after scoring")
         self.active = False
         self.reset_pending = False
         self.scores.invalidate()
         # Detach the result from PYNQ's Buffer subclass and its DMA allocation.
         return np.array(self.scores, copy=True), bool(status & GATED), self.ip.read(CHANGED) & 0xfff
+
+    def _transfer(self, flags):
+        self.ip.write(FLAGS, flags)
+        self.ip.write(IRQ_STATUS, 3)
+        self.active = True
+        self.dma.recvchannel.transfer(self.scores)     # arm the receiver before any input
+        self.ip.write(CTRL, START)
+        self.dma.sendchannel.transfer(self.frame)
+        def finished():
+            return self.ip.read(STATUS) & (DONE | ERROR)
+
+        try:
+            _wait(finished, "Core timed out")
+        except TimeoutError:
+            self.ip.write(CTRL, ABORT_INPUT)
+            # The last pixel could already have been accepted. In that case
+            # ABORT is ignored and we must consume DONE, never replay the frame.
+            _wait(finished, "No abort acknowledgement or completed frame")
+            return self.ip.read(STATUS), True
+        return self.ip.read(STATUS), False
 
     def _recover(self):
         for register in (MM2S_DMACR, S2MM_DMACR):     # DMA first, so no stale beats reach the core
@@ -93,6 +118,7 @@ class AxisEngine:
         self.dma.recvchannel.start()
         self.ip.write(CTRL, CLEAR_ERROR)
         self.ip.write(IRQ_STATUS, 3)
+        _wait(lambda: self.ip.read(STATUS) & (IDLE | ERROR | DONE) == IDLE, "Core did not re-arm")
         self.active = False
 
     def close(self):

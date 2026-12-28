@@ -1,8 +1,8 @@
 # BurnWatch contracts
 
-The single source of truth for every format shared between folders and machines. Two agents build against this file in parallel, so **a change here is announced (commit message `contracts: …` plus a line under "Plan changes" in PROGRESS.md), never slipped in.** [`tools/contracts.py`](../tools/contracts.py) is the executable copy of sections 1, 2 (field names and types), 3, 5 and 7 (packing): import it, don't retype constants.
+Use [`tools/contracts.py`](../tools/contracts.py) for shared fields, types and pixel packing. The hardware interface in section 7 is for HLS. See the [handwritten RTL register map](../overlays/rtl_sim/AXIS.md) for the DMA overlay.
 
-Taken from CLAUDE.md and PROMPTS.md (P2–P8). Items marked **⚑F*n*** were conflicts between those sources. The user decided them on 10 Oct 2026 at 13:05 (all recommended defaults accepted), and the body below follows those decisions. Items marked **◇** are gaps the prompts left open, which this file fills.
+The decisions below resolve differences in the [archived design notes](archive/).
 
 ## ⚑ Decisions (accepted 10 Oct 2026, 13:05)
 
@@ -89,7 +89,7 @@ The Lambda is triggered by S3, not by this message. The event exists for the IoT
 
 ## 3. S3 frames
 
-- **Bucket:** the SAM output (Facts in PROGRESS.md). Public access is blocked. A lifecycle rule deletes `frames/` after 7 days.
+- **Bucket:** the SAM stack output. Public access is blocked. A lifecycle rule deletes `frames/` after 7 days.
 - **Key:** `frames/<camera>/<ts>.jpg`, for example `frames/rwa-gate-2/1791622800.jpg`. The S3 notification filter is prefix `frames/`, suffix `.jpg`.
 - **Body:** a JPEG of the full-res 1280×720 frame, `cv2.imencode('.jpg', bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])` (RGB → BGR first). `ContentType: image/jpeg`.
 - **User metadata** (boto3 `Metadata={...}`; S3 stores it as `x-amz-meta-<key>`). All values are ASCII strings:

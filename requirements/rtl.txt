@@ -1,0 +1,4 @@
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+systemc==3.0.2.1
+verilator==5.54.0

@@ -59,6 +59,12 @@ class RegionTracker:
         """Ignore these tiles until time `until` (REJECTED cooldown)."""
         self.ignores.append((np.asarray(mask, bool).copy(), until))
 
+    def break_track(self):
+        """Discard partial temporal evidence after a lost frame. Keep any active ignore masks."""
+        self.s.fill(0)
+        self.region = None
+        self.recent.clear()
+
     def update(self, scores, gate, t):
         """Feed one processed frame. Returns the tracked Region or None."""
         if gate:
@@ -111,6 +117,16 @@ class RegionTracker:
         rose = top0 - top >= c.RISE_TILES or cy0 - cy > c.CENTROID_RISE
         if not (grew or rose):
             return None
-        window = np.stack([s for _, s in self.recent]).astype(np.float32)[:, r.mask]
-        r.turbulence = float(np.abs(np.diff(window, axis=0)).mean()) if len(window) > 1 else 0.0
-        return r if r.turbulence >= c.MIN_TURBULENCE else None
+        window = np.stack([s[r.mask] for _, s in self.recent]).astype(np.float32)
+        variation = np.abs(np.diff(window, axis=0))
+        r.turbulence = float(variation.mean()) if len(window) > 1 else 0.0
+        if r.turbulence < c.MIN_TURBULENCE:
+            return None
+        # Overlapping bounding boxes can follow a passing object for seconds.
+        # Require a persistent group of fluctuating tiles in the current region.
+        if c.MIN_ACTIVE_FRAC and c.MIN_TURBULENCE:
+            active = (window >= self.t_flag).mean(axis=0) >= c.MIN_ACTIVE_FRAC
+            fluctuating = variation.mean(axis=0) >= c.MIN_TURBULENCE
+            if np.count_nonzero(active & fluctuating) < c.MIN_TILES:
+                return None
+        return r
