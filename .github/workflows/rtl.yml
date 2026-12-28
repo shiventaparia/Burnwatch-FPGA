@@ -36,6 +36,8 @@ jobs:
       - run: python -m pip check
       - run: yowasp-sby -f axil.sby --yosys yowasp-yosys --smtbmc yowasp-yosys-smtbmc
         working-directory: formal
+      - run: yowasp-sby -f tile_sum.sby --yosys yowasp-yosys --smtbmc yowasp-yosys-smtbmc
+        working-directory: formal
   simulate:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

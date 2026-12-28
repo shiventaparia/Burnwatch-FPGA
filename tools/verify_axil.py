@@ -65,7 +65,8 @@ def main():
             raise SystemExit(f"seed {seed} reported no coverage")
         for k, v in re.findall(r"(\w+)=(\d+)", coverage.group(1)):
             totals[k] = totals.get(k, 0) + int(v)
-    required = ("gated", "reset", "noupdate", "early", "keep", "nolast", "gap", "stall", "irq_done", "irq_err", "abort")
+    required = ("gated", "reset", "noupdate", "early", "keep", "nolast", "gap", "stall",
+                "irq_done", "irq_err", "abort", "irq_race_done", "irq_race_err", "irq_masked")
     missed = [k for k in required if not totals.get(k)]
     print("coverage:", totals)
     if missed:

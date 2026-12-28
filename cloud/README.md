@@ -14,9 +14,9 @@ Review the stack template and IAM policies before deploying or provisioning cred
 | Verifier Lambda | `sns:Publish` | `burnwatch-alerts` |
 | Verifier Lambda | `iot:Publish` | `burnwatch/*/verdict` in this account/region |
 | Verifier Lambda | CloudWatch log creation/writes | SAM's generated basic execution role |
-| IoT certificate | `iot:Connect` | `client/burnwatch-*` |
-| IoT certificate | `iot:Publish`, `iot:Receive` | `topic/burnwatch/*` |
-| IoT certificate | `iot:Subscribe` | `topicfilter/burnwatch/*` |
+| IoT certificate | `iot:Connect` | `client/burnwatch-<camera>`, `client/burnwatch-<camera>-*` |
+| IoT certificate | `iot:Publish` | `topic/burnwatch/<camera>/events`, `heartbeat`, `topic/burnwatch/test` |
+| IoT certificate | `iot:Subscribe`, `iot:Receive` | `burnwatch/<camera>/verdict`, `burnwatch/test` |
 | IAM user `burnwatch-device` | `s3:PutObject` only | Stack bucket's `frames/*` |
 
 ## Vision model server

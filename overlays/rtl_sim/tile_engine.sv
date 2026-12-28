@@ -331,4 +331,53 @@ module bw_tile_sum(
         bypass <= pending && pending_addr == addr;
         forwarded <= total;
     end
+
+`ifdef FORMAL
+    // Address-abstracted k-induction proof for a single symbolic tile address.
+    (* anyconst *) wire [11:0] watch_addr;
+    logic [15:0] ref_val;
+    logic ref_known, init_done;
+    logic [1:0] idle_since_write;
+    initial begin
+        init_done = 1'b0;
+        ref_known = 1'b0;
+        ref_val = 16'd0;
+        idle_since_write = 2'd0;
+    end
+    always_ff @(posedge clk) begin
+        init_done <= 1'b1;
+        if (!rst_n) begin
+            ref_known <= 1'b0;
+            idle_since_write <= 2'd0;
+        end else if (valid && addr == watch_addr) begin
+            ref_val <= first_sample ? {8'b0, value} : (ref_val + {8'b0, value});
+            ref_known <= first_sample ? 1'b1 : ref_known;
+            idle_since_write <= 2'd0;
+        end else if (idle_since_write != 2'd2) begin
+            idle_since_write <= idle_since_write + 1'b1;
+        end
+    end
+    always @(posedge clk) begin
+        assume (watch_addr < 12'd3600);
+        assume (addr < 12'd3600);
+        assume (index < 12'd3600);
+        if (!init_done) assume (!rst_n);
+        if (init_done && ref_known) begin
+            if (pending && pending_addr == watch_addr)
+                assert (total == ref_val);
+            else
+                assert (mem[watch_addr] == ref_val);
+        end
+        if (init_done && $past(rst_n && !valid && index == watch_addr && ref_known &&
+                               !(pending && pending_addr == watch_addr)))
+            assert (read_data == $past(ref_val));
+        if (init_done && rst_n) begin
+            cover (valid && addr == watch_addr && first_sample);
+            cover (pending && pending_addr == watch_addr && bypass && !initialise && ref_known);
+            cover (pending && pending_addr == watch_addr && !bypass && !initialise && ref_known);
+            cover (pending && pending_addr == watch_addr && bypass && initialise);
+            cover (ref_known && idle_since_write == 2'd2 && $past(!valid && index == watch_addr));
+        end
+    end
+`endif
 endmodule

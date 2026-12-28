@@ -7,7 +7,7 @@ The integer reference model scores tiles. The ARM-side region tracker and alert 
 | `config.py` | Frozen `Params` dataclass (the HLS registers), geometry, range validation, and `ArmParams` for regions/state |
 | `pipeline.py` | Source-time sampling, RGB preparation and shared engine, tracker and state-machine processing |
 | `golden.py` | **The specification:** integer pixel features, tile means, score/gate logic, baseline updates and serialized state |
-| `regions.py` | `RegionTracker`: smooths scores, keeps the largest 8-connected flagged component, tracks it, and reports a candidate when it persists, rises or spreads, and flickers (smoke is turbulent; ghosts and standing people are not) |
+| `regions.py` | `RegionTracker`: smooths scores, tracks all 8-connected flagged components with >= `MIN_TILES` tiles, and reports a candidate when it persists, rises or spreads, and flickers (smoke is turbulent; ghosts and standing people are not) |
 | `state.py` | `StateMachine`: CLEAR / SUSPECT / CONFIRMED / REJECTED; returns actions (upload, ignore, rebaseline, verdict_timeout) and never executes them |
 | `__init__.py` | Package marker |
 

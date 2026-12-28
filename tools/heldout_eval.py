@@ -20,7 +20,7 @@ sys.path.insert(0, ROOT)
 from detector.config import ArmParams, Params  # noqa: E402
 from detector.golden import TileEngine  # noqa: E402
 from detector.pipeline import FPS, Pipeline  # noqa: E402
-from tools.eval_clips import EPOCH, CameraMotion, clip_frames, find_clip, read_labels  # noqa: E402
+from tools.eval_clips import EPOCH, CameraMotion, classify_alarms, clip_frames, find_clip, read_labels  # noqa: E402
 from tools.replay_viewer import render  # noqa: E402
 
 STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent", "no_stable_source", "alarm")
@@ -46,7 +46,7 @@ def run_clip(row, tile, snapshots):
         raise SystemExit(f"missing {row['clip']}: run tools/fetch_public_clips.py")
     params, arm = Params(), ArmParams()
     pipe = Pipeline(TileEngine(params, tile=tile), params, arm, "eval", EPOCH)
-    best, alarms, gated, n, t = 0, [], 0, 0, 0.0
+    best, alarms, raw_alarms, gated, n, t = 0, [], [], 0, 0, 0.0
     motion = CameraMotion()
     for t, rgb in clip_frames(path, FPS, tile):
         f = pipe.step(t, rgb)
@@ -57,6 +57,7 @@ def run_clip(row, tile, snapshots):
         if not f["gate"]:
             best = max(best, stage(pipe.tracker, arm))
         if any(a["type"] == "upload" for a in f["actions"]):
+            raw_alarms.append(t)
             alarms.append(round(t, 1))
             best = len(STAGES) - 1
             if snapshots:
@@ -65,20 +66,40 @@ def run_clip(row, tile, snapshots):
                 if not cv2.imwrite(os.path.join(snapshots, filename), render(f, params.T_FLAG)):
                     raise OSError(f"Could not save {filename}")
     name = "gated_out" if not alarms and gated > n / 2 else STAGES[best]
-    return {"clip": row["clip"], "label": row["label"], "seconds": round(t, 1), "alarms": alarms,
-            "stage": name, "gated_frac": round(gated / n, 2), "motion": round(motion.median(), 1)}
+    result = {"clip": row["clip"], "label": row["label"], "seconds": round(t, 1), "alarms": alarms,
+              "stage": name, "gated_frac": round(gated / n, 2), "motion": round(motion.median(), 1)}
+    verdict = classify_alarms(row, raw_alarms, t, require_window=False)
+    if verdict["window"] is not None:
+        result.update(
+            window=[round(v, 1) for v in verdict["window"]],
+            detected=verdict["detected"],
+            false=len(verdict["false_alarms"]),
+            tts=round(verdict["tts"], 1) if verdict["tts"] is not None else None,
+        )
+    return result
 
 
 def summarise(results):
     smoke = [r for r in results if r["label"] == "smoke"]
     clean = [r for r in results if r["label"] != "smoke"]
-    tp, fp = sum(bool(r["alarms"]) for r in smoke), sum(bool(r["alarms"]) for r in clean)
-    delays = sorted(r["alarms"][0] for r in smoke if r["alarms"])
+    tp = sum(bool(r["detected"]) if "detected" in r else bool(r["alarms"]) for r in smoke)
+    fp = sum(bool(r["alarms"]) for r in clean)
+    delays = []
+    for r in smoke:
+        if "detected" in r:
+            if r["detected"]:
+                delays.append(round(r["window"][0] + r["tts"], 1) if r.get("window") is not None and r.get("tts") is not None else r["alarms"][0])
+        elif r["alarms"]:
+            delays.append(r["alarms"][0])
+    delays.sort()
     hours = sum(r["seconds"] for r in clean) / 3600
-    return {"smoke_detected": f"{tp}/{len(smoke)}", "clean_clips_alarmed": f"{fp}/{len(clean)}",
-            "precision": round(tp / (tp + fp), 2) if tp + fp else None, "recall": round(tp / len(smoke), 2) if smoke else None,
-            "false_alarms_per_hour": round(sum(len(r["alarms"]) for r in clean) / hours, 1) if hours else None,
-            "clean_minutes": round(hours * 60, 1), "alarm_times_s": delays}
+    out = {"smoke_detected": f"{tp}/{len(smoke)}", "clean_clips_alarmed": f"{fp}/{len(clean)}",
+           "precision": round(tp / (tp + fp), 2) if tp + fp else None, "recall": round(tp / len(smoke), 2) if smoke else None,
+           "false_alarms_per_hour": round(sum(len(r["alarms"]) for r in clean) / hours, 1) if hours else None,
+           "clean_minutes": round(hours * 60, 1), "alarm_times_s": delays}
+    if any("window" in r for r in smoke):
+        out["smoke_false_alarms"] = sum(r.get("false", 0) for r in smoke)
+    return out
 
 
 def merge(parts, labels):

@@ -1,0 +1,19 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+depth 8
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -sv -formal tile_engine.sv tile_sum_formal.sv
+prep -top tile_sum_formal
+
+[files]
+../overlays/rtl_sim/tile_engine.sv
+tile_sum_formal.sv

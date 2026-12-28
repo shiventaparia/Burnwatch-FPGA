@@ -131,6 +131,39 @@ def pipeline(frames, params, arm, tile=8):
         yield pipe.step(t, rgb)
 
 
+def classify_alarms(row, uploads, length, require_window=True):
+    """Classify alarms against the labelled smoke window when present.
+
+    With require_window=False (legacy unwindowed held-out labels), a smoke clip
+    without smoke_start_s falls back to counting any alarm in the clip.
+    """
+    smoke = row["label"] == "smoke"
+    start_s, end_s = row["smoke_start_s"], row["smoke_end_s"]
+    if not smoke:
+        return {"window": None, "hits": [], "false_alarms": list(uploads), "detected": False, "tts": None}
+    if not start_s:
+        if end_s:
+            raise ValueError(f"{row['clip']}: smoke_end_s requires smoke_start_s")
+        if require_window:
+            raise ValueError(f"{row['clip']}: smoke clip requires smoke_start_s")
+        return {"window": None, "hits": list(uploads), "false_alarms": [], "detected": bool(uploads), "tts": None}
+    start = float(start_s)
+    if start < 0:
+        raise ValueError(f"{row['clip']}: negative smoke_start_s {start}")
+    end = float(end_s) if end_s else length
+    if end_s and end < start:
+        raise ValueError(f"{row['clip']}: smoke_end_s {end} before smoke_start_s {start}")
+    hits = [t for t in uploads if start <= t <= end]
+    false_alarms = [t for t in uploads if not (start <= t <= end)]
+    return {
+        "window": (start, end),
+        "hits": hits,
+        "false_alarms": false_alarms,
+        "detected": bool(hits),
+        "tts": hits[0] - start if hits else None,
+    }
+
+
 def evaluate(row, frames, params, arm, motion=None, snapshots=None, tile=8):
     """Score one clip from an iterable of (t, rgb), optionally reusing a motion estimate.
 
@@ -158,15 +191,13 @@ def evaluate(row, frames, params, arm, motion=None, snapshots=None, tile=8):
                     raise OSError(f"Could not save {name}")
     if measured is not None:
         motion = measured.median()
-    smoke = row["label"] == "smoke"
-    start = float(row["smoke_start_s"]) if smoke else None
-    end = float(row["smoke_end_s"]) if smoke and row["smoke_end_s"] else length
-    hits = [t for t in uploads if smoke and start <= t <= end]
+    verdict = classify_alarms(row, uploads, length, require_window=True)
+    hits = verdict["hits"]
     return {"clip": row["clip"], "label": row["label"], "length": length, "frames": count,
-            "window": (start, end) if smoke else None, "alarms": uploads,
+            "window": verdict["window"], "alarms": uploads,
             "suspect_t": hits[0] if hits else uploads[0] if uploads else None,
-            "detected": bool(hits), "tts": hits[0] - start if hits else None,
-            "false": len(uploads) - len(hits), "gated": gated, "peak": peak, "motion": motion,
+            "detected": verdict["detected"], "tts": verdict["tts"],
+            "false": len(verdict["false_alarms"]), "gated": gated, "peak": peak, "motion": motion,
             "fixed": motion < FIXED_MAX_PX_S, "notes": row["notes"]}
 
 
