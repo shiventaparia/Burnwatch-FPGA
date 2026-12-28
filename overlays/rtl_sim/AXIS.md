@@ -33,10 +33,26 @@ parameters as pins. The separate HLS driver and register map stay unchanged.
 Early or absent TLAST on the expected last beat, or any partial input word,
 latches `protocol_error`. Input acceptance stops, the frame is dropped and no
 result is issued. Recover by resetting the DMA (discarding partial transfers),
-then pulsing `clear_error`; restart at pixel zero. Learned baselines and the frame
-count are kept. Asserting `ap_rst_n` instead wipes them. A source that stops
-sending entirely can wait forever; there is no software abort for that case yet,
-so the host must time out and reload the overlay.
+then pulsing `clear_error`. Restart at pixel zero. Learned baselines, the previous
+gate and the frame count are kept. Asserting `ap_rst_n` wipes them.
+
+### Stalled input recovery
+
+The version 2 [driver](../../device/axis_engine.py) waits up to five seconds for
+DONE or ERROR. On timeout it writes `0x04` to CTRL. The wrapper accepts this
+request only during pixel input, including a stall before the first pixel.
+
+1. An accepted abort latches ERROR, blocks new input and issues no scores. A
+   requested baseline reset stays pending until a complete frame is processed.
+2. After ERROR, reset the DMA to discard partial transfers. Restart both
+   channels, pulse CLEAR_ERROR, acknowledge IRQ_STATUS and verify IDLE.
+3. The driver retries the identical frame and flags once. A second acknowledged
+   stall raises `TimeoutError` after recovery. The caller may submit a new frame.
+
+An abort during scoring or output is ignored. If DONE wins the race, the
+driver consumes the result exactly once. It never retries an already scored
+frame. An unacknowledged abort, failed DMA reset or stuck output leaves the
+buffers marked active. Reload the overlay before reuse in these cases.
 
 ## AXI4-Lite wrapper
 
@@ -45,8 +61,8 @@ is its block-design top. Driver: `device/axis_engine.py`.
 
 | Offset | Register | Bits |
 |---|---|---|
-| 0x00 | CTRL (write) | 0 start, 1 clear_error; self-clearing |
-| 0x04 | STATUS | 0 idle, 1 done, 2 protocol error, 3 gate |
+| 0x00 | CTRL (write) | 0 start, 1 clear_error, 2 abort_input (pulses) |
+| 0x04 | STATUS | 0 idle, 1 done, 2 packet error or accepted abort, 3 gate |
 | 0x08 | IRQ_EN | 0 done, 1 error |
 | 0x0C | IRQ_STATUS | 0 done, 1 error; write 1 to clear |
 | 0x10 | FLAGS | 0 reset, 1 update_this_frame |
@@ -56,7 +72,7 @@ is its block-design top. Driver: `device/axis_engine.py`.
 | 0x20 | GATE | 15:0 t_global, 27:16 gate_tiles |
 | 0x24 | CHANGED | tiles changed in the last frame |
 | 0x28 | FRAMES | frames since baseline reset |
-| 0x2C | VERSION | 0x42570001 |
+| 0x2C | VERSION | 0x42570002 (input abort available) |
 
 Write address and data can arrive in either order. The slave asserts both READY
 signals together after observing both VALID signals. A master must hold its
@@ -65,10 +81,11 @@ STATUS.done stays high until IRQ_STATUS bit 0 is acknowledged.
 
 ### Current wrapper verification
 
-The [AXI4-Lite regression](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/52261466749/job/161616140507)
-compared 72 valid frames (259,200 scores) with Python across three seeds. It
-also injected 21 malformed packets, including a fault on a pending baseline
-reset. All 72 completion interrupts and 21 error interrupts were observed.
+The [AXI4-Lite regression](../../tools/verify_axil.py) compares 72 valid frames
+(259,200 scores) with Python across three seeds. It injects malformed packets
+and stalls at zero pixels, random partial lengths and one pixel before the end.
+It also checks masked writes, pending reset, previous gate, frame count,
+interrupts, late aborts and every output word after recovery.
 The [formal checks](../../formal/README.md) cover handshake properties with
 the arithmetic core replaced by a stub.
 
@@ -77,12 +94,12 @@ The build includes the scoring engine, packet buffers and AXI4-Lite wrapper.
 
 | Metric | Post-route |
 |---|---:|
-| Setup / hold slack | +1.187 / +0.029 ns |
+| Setup / hold slack | +1.211 / +0.044 ns |
 | Pulse-width slack | +3.750 ns |
 | Failing setup / hold endpoints | 0 / 0 |
 | Unconstrained internal endpoints | 0 |
-| Fully routed / routable nets | 2,233 / 2,233 |
-| Slice LUTs / flip-flops | 1,330 / 1,233 |
+| Fully routed / routable nets | 2,237 / 2,237 |
+| Slice LUTs / flip-flops | 1,327 / 1,234 |
 | Block RAM tiles / DSPs | 13.5 / 2 |
 
 [Timing](reports/axil_timing_summary.rpt) · [Utilization](reports/axil_utilization.rpt) · [Routing](reports/axil_route_status.rpt) · [DRC](reports/axil_drc.rpt) · [Batch result](reports/axil_result.txt)

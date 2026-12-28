@@ -23,6 +23,7 @@ module tb_axil;
     // Functional coverage: every bin must be hit.
     integer cov_gated = 0, cov_reset = 0, cov_noupdate = 0, cov_early = 0, cov_keep = 0, cov_nolast = 0;
     integer cov_gap = 0, cov_stall = 0, cov_irq_done = 0, cov_irq_err = 0;
+    integer cov_abort = 0;
     longint cycles = 0;
     always @(posedge ap_clk) begin
         cycles <= cycles + 1;
@@ -63,6 +64,8 @@ module tb_axil;
         integer length, i;
         logic [31:0] status;
         length = kind == 2 ? 921600 : $urandom_range(900000, 20000);
+        if (kind == 3) length = 0;
+        if (kind == 4) length = 921599;
         wr(6'h00, 1);
         i = 0;
         while (i < length) begin
@@ -75,6 +78,14 @@ module tb_axil;
             @(negedge ap_clk);
         end
         s_axis_tvalid = 0; s_axis_tlast = 0; s_axis_tkeep = 4'hf;
+        if (kind >= 3) begin
+            repeat (200) @(negedge ap_clk);
+            wr(6'h00, 4, 4'b1110); // masked ABORT must be ignored
+            rd(6'h04, status);
+            if (!s_axis_tready || status[2:0] != 0 || irq || m_axis_tvalid)
+                $fatal(1, "input gap unexpectedly completed");
+            wr(6'h00, 4);
+        end
         repeat (20) @(negedge ap_clk);
         rd(6'h04, status);
         if (!status[2] || status[0] || s_axis_tready || m_axis_tvalid || !irq) $fatal(1, "fault %0d not quarantined", kind);
@@ -84,7 +95,8 @@ module tb_axil;
         wr(6'h0C, 2);
         rd(6'h04, status);
         if (status[2] || !status[0] || irq) $fatal(1, "fault %0d not cleared", kind);
-        if (kind == 0) cov_early++; else if (kind == 1) cov_keep++; else cov_nolast++;
+        if (kind == 0) cov_early++; else if (kind == 1) cov_keep++;
+        else if (kind == 2) cov_nolast++; else cov_abort++;
     endtask
 
     task automatic frame_io;
@@ -102,6 +114,12 @@ module tb_axil;
         end
         s_axis_tvalid = 0; s_axis_tlast = 0;
         n = 0;
+        if (no == 5) begin
+            // Too late to abort: a stalled output must still deliver every word.
+            do @(negedge ap_clk); while (!m_axis_tvalid);
+            wr(6'h00, 4);
+            if (!m_axis_tvalid || irq) $fatal(1, "output dropped on late abort");
+        end
         while (n < 900) begin
             m_axis_tready = $urandom_range(3) != 0;
             @(posedge ap_clk);
@@ -126,7 +144,9 @@ module tb_axil;
         repeat (4) @(negedge ap_clk);
         ap_rst_n = 1;
         @(negedge ap_clk);
-        expect_reg(6'h2C, 32'h4257_0001);
+        expect_reg(6'h2C, 32'h4257_0002);
+        wr(6'h00, 4);
+        expect_reg(6'h04, 1);                            // idle abort does nothing
         expect_reg(6'h14, 32'h0006);
         expect_reg(6'h18, 32'h0008_0404);
         expect_reg(6'h1C, 32'h0400_2828);
@@ -149,9 +169,13 @@ module tb_axil;
             if (file_id == 0 || $fread(expected, file_id) != 3600) $fatal(1, "bad score file");
             $fclose(file_id);
             wr(6'h10, {30'b0, upd[0], rst[0]});
+            if (f == 4) fault(3);                            // zero input beats
+            if (f == 7) fault(5);                            // random partial frame
+            if (f == 9) fault(4);                            // source stops one pixel short
+            if (f == 21) fault(3);                           // retain previous-frame gate after a lighting step
             if (f % 4 == 2) fault((f / 4) % 3);             // between frames: must not disturb the baselines
             if (f == 13) begin
-                fault(0);                                   // a dropped reset must remain pending
+                fault(4);                                   // a dropped reset must remain pending
                 wr(6'h10, {30'b0, upd[0], 1'b0});
             end
             frame_io();
@@ -165,9 +189,9 @@ module tb_axil;
             wr(6'h0C, 1);
             if (irq) $fatal(1, "irq stuck");
         end
-        $display("COV gated=%0d reset=%0d noupdate=%0d early=%0d keep=%0d nolast=%0d gap=%0d stall=%0d irq_done=%0d irq_err=%0d",
+        $display("COV gated=%0d reset=%0d noupdate=%0d early=%0d keep=%0d nolast=%0d gap=%0d stall=%0d irq_done=%0d irq_err=%0d abort=%0d",
                  cov_gated, cov_reset, cov_noupdate, cov_early, cov_keep, cov_nolast, cov_gap, cov_stall,
-                 cov_irq_done, cov_irq_err);
+                 cov_irq_done, cov_irq_err, cov_abort);
         $display("AXIL PASS frames=%0d", frames);
         $finish;
     end
