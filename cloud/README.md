@@ -4,8 +4,7 @@ AWS delivery resources run in ap-south-1. A separate Qwen vision server verifies
 
 ## Review checkpoint
 
-P4 in `../PROMPTS.md` requires approval of `template.yaml` and the IAM policies
-before deployment or credential provisioning. The exact policies are in
+Review the stack template and IAM policies before deploying or provisioning credentials. The exact policies are in
 `template.yaml`, `setup_iot.device_policy()` and `setup_device_iam.upload_policy()`.
 
 | Principal | Allowed actions | Scope |
@@ -35,13 +34,12 @@ IoT credentials provider with a role alias for temporary upload credentials.
 
 ## Local preparation and checks (PowerShell, repository root)
 
-Python on the Codex machine is 3.13.5; the template uses Lambda `python3.13`.
-Install AWS CLI v2 for login/inspection and create an isolated tools environment:
+The template uses Lambda `python3.13`. Install AWS CLI v2 and the AWS SAM CLI separately, then create an isolated tools environment.
 
 ```powershell
 python -m venv cloud/.venv
 .\cloud\.venv\Scripts\Activate.ps1
-python -m pip install -r cloud/requirements.txt aws-sam-cli
+python -m pip install -r cloud/requirements.txt
 aws --version
 sam --version
 python --version
@@ -90,8 +88,7 @@ followed by `sam deploy --region ap-south-1`.
 aws cloudformation describe-stacks --stack-name burnwatch --region ap-south-1 --query 'Stacks[0].Outputs' --output table
 ```
 
-Copy `BucketName` from these outputs (along with table/topic values for
-PROGRESS.md Facts). The next commands prompt for that actual bucket name:
+Use the `BucketName` from these stack outputs when prompted.
 
 ```powershell
 $burnwatchBucket = Read-Host 'SAM BucketName output'

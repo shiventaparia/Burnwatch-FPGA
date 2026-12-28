@@ -1,6 +1,6 @@
 # BurnWatch progress (agents keep this file up to date)
 
-> Historical project record. The current verifier uses Qwen3.5-9B. Follow [cloud setup](cloud/README.md) for inference and deployment.
+> Historical project record. The current verifier uses Qwen3.5-9B. Follow [cloud setup](../../cloud/README.md) for inference and deployment.
 
 ## "continue" protocol
 
@@ -53,7 +53,7 @@ Owners follow Case A in BUILD_PLAN.md section 8 (Vivado on the Codex machine). *
 | RTL-SIM | Native Vivado scoring-core simulation (user request) | Codex | P2 | done | Installed native RTL + golden-vector testbench in M:/Vivado Projects/Burnwatch/Burnwatch, corrected tops/testbench usage; XSim 2022.1 passed 80 full 720p synthetic frames / 288,000 scores with zero mismatches, including baseline state. Standalone core only; P8/P9 and physical FPGA validation remain pending. |
 | RTL-SYN | Fix native Vivado synthesis configuration | Codex | RTL-SIM | done | Fixed checkpoint-path parsing by disabling automatic/manual incremental reuse; added 10 ns clock and verified synth_1 completes. Reports: 12658 LUTs, 356 FF, 7 DSP, 0 BRAM; WNS -17.202 ns and 206/125 I/O. Hardware timing/pin fit still requires pipelining + AXI wrapper; RTL unchanged, prior XSim pass retained. |
 | RTL-OOC | Standalone core and AXI4-Stream placement/routing | Codex | RTL-SYN | done | Vivado 2022.2 at 100 MHz. Standalone WNS +1.427 ns, WHS +0.055 ns. Stream WNS +1.617 ns, WHS +0.058 ns. See overlays/rtl_sim/AXIS.md. |
-| RTL-AXIL | Shared pipeline, public evaluation and AXI DMA integration | Codex | RTL-OOC | done for software, simulation and generic block design | [Video results](docs/heldout/RESULTS.md), [AXI verification](overlays/rtl_sim/AXIS.md) and [board replay](device/README.md). Board-specific implementation and physical tests remain open. |
+| RTL-AXIL | Shared pipeline, public evaluation and AXI DMA integration | Codex | RTL-OOC | done for software, simulation and generic block design | [Video results](../../docs/heldout/RESULTS.md), [AXI verification](../../overlays/rtl_sim/AXIS.md) and [board replay](../../device/README.md). Board-specific implementation and physical tests remain open. |
 
 ## Facts
 <!-- Discovered values that later prompts need. Append-only. No secrets. -->
