@@ -45,7 +45,7 @@ def frames(args):
             frame = np.full((IMG_H, IMG_W, 3), 38, np.uint8)
             if i >= 5:
                 frame[480-(i-5)*6:560, 560:720] = 65 if i % 2 else 128
-            yield i/3, frame
+            yield i/FPS, frame
         return
     cap = cv2.VideoCapture(args.video if args.video is not None else args.camera)
     try:
@@ -113,8 +113,10 @@ def main():
     try:
         with (out/"events.jsonl").open("w", encoding="utf8") as log:
             for t, frame in stream:
-                frame = letterbox(frame)
-                if sampler.due(t):
+                due = sampler.due(t)
+                if due or args.view:
+                    frame = letterbox(frame)
+                if due:
                     if last_t is not None and t-last_t > 1.5/FPS and not slow:
                         slow = True
                         print(f"Warning: sampling below {FPS:g} fps; detection was not evaluated at this rate.", flush=True)

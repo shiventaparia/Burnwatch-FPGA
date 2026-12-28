@@ -80,6 +80,32 @@ def test_matches_golden_and_recovers_without_losing_baselines():
             fake.fail = False
             assert fake.log == ["dma_reset", "dma_reset", "start", "start", "clear"]
         scores, gate, changed = engine.step(rgb)
+        assert type(scores) is np.ndarray
+        assert not np.shares_memory(scores, engine.scores)
         want = golden.step(rgb)
         assert np.array_equal(scores, want[0]) and (gate, changed) == want[1:]
         assert fake.regs[ax.FLAGS] & 1 == (n == 0)      # no reset after the fault
+
+
+def test_timeout_prevents_reuse_of_in_flight_buffers(monkeypatch):
+    fake = Fake()
+    engine = ax.AxisEngine("x.bit", Params(), overlay=fake, allocate=allocate)
+    fake.axi_dma_0.sendchannel.transfer = lambda buf: None
+    monkeypatch.setattr(ax, "TIMEOUT_S", 0)
+    rgb = np.zeros((720, 1280, 3), np.uint8)
+    with pytest.raises(TimeoutError, match="Core timed out"):
+        engine.step(rgb)
+    engine.close()
+    assert engine.active and engine.frame is not None
+    with pytest.raises(RuntimeError, match="Unfinished DMA"):
+        engine.step(rgb)
+
+
+def test_wrong_frame_geometry_and_double_close():
+    engine = ax.AxisEngine("x.bit", Params(), overlay=Fake(), allocate=allocate)
+    with pytest.raises(ValueError, match="RGB frame"):
+        engine.step(np.zeros((1280, 720, 3), np.uint8))
+    engine.close()
+    engine.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.step(None)

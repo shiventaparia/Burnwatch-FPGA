@@ -71,7 +71,7 @@ def replay(folder, engine, rows, report, hardware):
         timings.append(1000 * (perf_counter() - start))
         check_frame(index, result, expected, gate, changed)
         if hardware:
-            observed = engine.ip.read(0xA0)
+            observed = engine.ip.read(engine.frame_count_offset)
             if observed != count:
                 raise ValueError(f"Frame {index}: counter {observed}, expected {count}")
         report["frames_checked"] += 1
@@ -90,26 +90,33 @@ def main():
     parser.add_argument("vectors", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--reference", action="store_true")
-    mode.add_argument("--bit", type=Path)
+    mode.add_argument("--bit", type=Path, help="HLS overlay with memory-mapped frame buffers")
+    mode.add_argument("--rtl-bit", type=Path, help="Handwritten RTL overlay with AXI DMA")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
-    report = dict(mode="PYNQ overlay" if args.bit else "CPU reference", frames_checked=0, passed=False)
+    bitfile = args.rtl_bit or args.bit
+    mode_name = "PYNQ RTL DMA" if args.rtl_bit else "PYNQ overlay" if args.bit else "CPU reference"
+    report = dict(mode=mode_name, frames_checked=0, passed=False)
     try:
         rows, params = read_plan(args.vectors)
-        if args.bit:
-            from device.pl_engine import PlEngine
-            if args.bit.suffix != ".bit":
+        if bitfile:
+            if bitfile.suffix != ".bit":
                 raise ValueError("Expected a .bit path alongside its .hwh")
             for suffix in ("bit", "hwh"):
-                data = args.bit.with_suffix("." + suffix).read_bytes()
+                data = bitfile.with_suffix("." + suffix).read_bytes()
                 report[suffix + "_sha256"] = hashlib.sha256(data).hexdigest()
-            engine = PlEngine(args.bit, params)
+            if args.rtl_bit:
+                from device.axis_engine import AxisEngine
+                engine = AxisEngine(bitfile, params)
+            else:
+                from device.pl_engine import PlEngine
+                engine = PlEngine(bitfile, params)
         else:
             engine = TileEngine(params)
         try:
-            replay(args.vectors, engine, rows, report, bool(args.bit))
+            replay(args.vectors, engine, rows, report, bool(bitfile))
         finally:
-            if args.bit:
+            if bitfile:
                 engine.close()
         report["passed"] = True
     except Exception as exc:

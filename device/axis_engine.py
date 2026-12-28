@@ -4,6 +4,8 @@ Same interface as golden.TileEngine and PlEngine. NOT yet run on hardware. Regis
 """
 import time
 
+import numpy as np
+
 from detector.config import IMG_H, IMG_W, TILE_FULL, TILES_X, TILES_Y
 from tools.contracts import pack_rgb_words
 
@@ -33,24 +35,36 @@ def _wait(condition, what):
 
 class AxisEngine:
     tile = TILE_FULL
+    frame_count_offset = 0x28
 
     def __init__(self, bitfile, params, overlay=None, allocate=None):
         if overlay is None:
             from pynq import Overlay, allocate
             overlay = Overlay(str(bitfile))
+        self.overlay = overlay
         self.ip, self.dma = overlay.burnwatch_0, overlay.axi_dma_0
         if self.ip.read(VERSION_REG) != VERSION:
             raise RuntimeError("overlay does not contain the expected BurnWatch register map")
-        self.frame = allocate(shape=(IMG_H*IMG_W,), dtype="uint32")
-        self.scores = allocate(shape=(TILES_Y, TILES_X), dtype="uint8")
         for offset, value in register_words(params).items():
             self.ip.write(offset, value)
+        self.frame = allocate(shape=(IMG_H*IMG_W,), dtype="uint32")
+        try:
+            self.scores = allocate(shape=(TILES_Y, TILES_X), dtype="uint8")
+        except Exception:
+            self.frame.freebuffer()
+            raise
         self.reset_pending, self.active = True, False
 
     def reset(self):
         self.reset_pending = True
 
     def step(self, rgb, update_this_frame=True):
+        if self.active:
+            raise RuntimeError("Unfinished DMA transfer. Reload the overlay before reusing buffers.")
+        if self.frame is None:
+            raise RuntimeError("AxisEngine is closed")
+        if rgb.shape != (IMG_H, IMG_W, 3):
+            raise ValueError(f"Expected a {IMG_H}x{IMG_W} RGB frame")
         self.frame[:] = pack_rgb_words(rgb)
         self.frame.flush()
         self.ip.write(FLAGS, int(self.reset_pending) | int(update_this_frame) << 1)
@@ -68,7 +82,8 @@ class AxisEngine:
         self.active = False
         self.reset_pending = False
         self.scores.invalidate()
-        return self.scores.copy(), bool(status & GATED), self.ip.read(CHANGED) & 0xfff
+        # Detach the result from PYNQ's Buffer subclass and its DMA allocation.
+        return np.array(self.scores, copy=True), bool(status & GATED), self.ip.read(CHANGED) & 0xfff
 
     def _recover(self):
         for register in (MM2S_DMACR, S2MM_DMACR):     # DMA first, so no stale beats reach the core
@@ -81,6 +96,7 @@ class AxisEngine:
         self.active = False
 
     def close(self):
-        if not self.active:
+        if not self.active and self.frame is not None:
             self.scores.freebuffer()
             self.frame.freebuffer()
+            self.frame = self.scores = None

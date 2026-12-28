@@ -19,6 +19,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from detector.pipeline import FPS  # noqa: E402
 from tools.eval_clips import clip_frames, find_clip, pipeline, split_params  # noqa: E402
 
 W, H = 1280, 720
@@ -51,7 +52,7 @@ def render(f, t_flag):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("clip", help="a video path, or a labels.csv clip name such as firesense/pos/testpos02.818")
-    ap.add_argument("--fps", type=float, default=3.0)
+    ap.add_argument("--fps", type=float, default=FPS)
     ap.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE", help="override Params/ArmParams fields")
     ap.add_argument("--save", help="write the annotated video here instead of opening a window")
     args = ap.parse_args()

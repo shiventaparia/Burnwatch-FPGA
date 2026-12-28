@@ -5,6 +5,8 @@ Used by burnwatch.py (live), tools/eval_clips.py and tools/replay_viewer.py, so 
 The tracker and the flicker threshold compare consecutive processed frames, so frames must reach step() at a fixed
 rate: pass source timestamps through a Sampler first.
 """
+import math
+
 import cv2
 import numpy as np
 
@@ -18,6 +20,8 @@ class Sampler:
     """Choose about `fps` frames per second of source time, by timestamp."""
 
     def __init__(self, fps=FPS):
+        if not math.isfinite(fps) or fps <= 0:
+            raise ValueError("Sampling rate must be finite and positive")
         self.period = 1 / fps
         self.next_t = 0.0
 
@@ -32,7 +36,11 @@ class Sampler:
 
 def engine_input(rgb, tile):
     """Turn a 1280x720 RGB frame into the engine's input: FULL (tile 16) or ARM-fast (tile 8)."""
-    return rgb if tile == 16 else np.ascontiguousarray(rgb[::2, ::2])
+    if tile == 16:
+        return rgb
+    if tile == 8:
+        return np.ascontiguousarray(rgb[::2, ::2])
+    raise ValueError("Tile size must be 8 or 16")
 
 
 def to_rgb(bgr_720p, tile):
@@ -40,7 +48,7 @@ def to_rgb(bgr_720p, tile):
 
 
 class Pipeline:
-    """engine: golden.TileEngine or device.pl_engine.PlEngine. epoch: Unix time of t = 0, for event timestamps."""
+    """Run a CPU, HLS or RTL engine. The epoch maps source time zero to Unix event timestamps."""
 
     def __init__(self, engine, params, arm, camera, epoch):
         self.engine, self.params, self.epoch = engine, params, epoch

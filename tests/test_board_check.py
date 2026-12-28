@@ -23,9 +23,13 @@ def test_status_mismatch(gate, changed):
         check_frame(0, (expected, gate, changed), expected, 0, 0)
 
 
-def test_counter_must_restart_after_reset(tmp_path):
+@pytest.mark.parametrize("driver, offset", [("hls", 0xA0), ("rtl", 0x28)])
+def test_counter_must_restart_after_reset(tmp_path, driver, offset):
+    from device.axis_engine import AxisEngine
+    from device.pl_engine import PlEngine
+
     expected = np.zeros((TILES_Y, TILES_X), np.uint8)
-    engine = Mock()
+    engine = Mock(frame_count_offset=(AxisEngine if driver == "rtl" else PlEngine).frame_count_offset)
     engine.step.return_value = (expected, False, 0)
     engine.ip.read.side_effect = [1, 2]
     for name in ("params.txt", "expect.txt"):
@@ -37,6 +41,7 @@ def test_counter_must_restart_after_reset(tmp_path):
     with pytest.raises(ValueError, match="counter 2, expected 1"):
         replay(tmp_path, engine, rows, {"frames_checked": 0}, True)
     assert engine.reset.call_count == 2
+    engine.ip.read.assert_called_with(offset)
 
 
 def test_incomplete_fixture(tmp_path):

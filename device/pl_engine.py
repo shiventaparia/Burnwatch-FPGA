@@ -7,6 +7,7 @@ from tools.contracts import pack_rgb_words
 
 class PlEngine:
     tile = TILE_FULL    # the overlay takes full 1280x720 frames
+    frame_count_offset = 0xA0
 
     def __init__(self, bitfile, params):
         from pynq import Overlay, allocate

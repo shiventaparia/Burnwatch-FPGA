@@ -2,7 +2,7 @@
 
 Per clip: frames are letterboxed to 1280x720 (as tools/camfeed.py puts them on HDMI), decimated to ARM-fast
 640x360, subsampled to --fps, then golden.TileEngine(tile=8) -> RegionTracker -> StateMachine, with verdicts
-stubbed as "no verdict". So each clip raises at most one SUSPECT.
+stubbed as "no verdict". Long clips can raise another SUSPECT after the region clears and cooldown expires.
 
   python tools/eval_clips.py                                   # all rows of testdata/labels.csv
   python tools/eval_clips.py --only firesense                  # rows whose clip path contains this
@@ -15,6 +15,7 @@ import argparse
 import csv
 import dataclasses
 import itertools
+import math
 import os
 import statistics
 import sys
@@ -27,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from detector.config import ArmParams, Params  # noqa: E402
 from detector.golden import TileEngine  # noqa: E402
-from detector.pipeline import Pipeline, Sampler, to_rgb  # noqa: E402
+from detector.pipeline import FPS, Pipeline, Sampler, to_rgb  # noqa: E402
 from tools import contracts  # noqa: E402
 from tools.camfeed import letterbox  # noqa: E402
 
@@ -73,35 +74,54 @@ def find_clip(name, clips_dir=CLIPS):
 
 
 def clip_frames(path, fps, tile=8):
-    """Yield (t seconds, rgb uint8 [360, 640, 3]) at about `fps` frames per second of clip time."""
+    """Yield sampled source times and RGB frames in the engine's input geometry."""
+    sampler = Sampler(fps)
     cap = cv2.VideoCapture(path)
-    if not cap.isOpened():
-        raise OSError(f"cannot open {path}")
-    native = cap.get(cv2.CAP_PROP_FPS)
-    native = native if 1 <= native <= 240 else 25.0
-    i, sampler = 0, Sampler(fps)
-    while cap.grab():
-        t = i / native
-        i += 1
-        if not sampler.due(t):
-            continue
-        ok, bgr = cap.retrieve()
-        if not ok:
-            break
-        yield t, to_rgb(letterbox(bgr), tile)
-    cap.release()
+    try:
+        if not cap.isOpened():
+            raise OSError(f"cannot open {path}")
+        native = cap.get(cv2.CAP_PROP_FPS)
+        if not math.isfinite(native) or native <= 0:
+            raise ValueError(f"{path}: video has no usable frame rate")
+        i = 0
+        while cap.grab():
+            t = i / native
+            i += 1
+            if not sampler.due(t):
+                continue
+            ok, bgr = cap.retrieve()
+            if not ok:
+                raise OSError(f"{path}: failed to decode frame {i - 1}")
+            yield t, to_rgb(letterbox(bgr), tile)
+        if not i:
+            raise OSError(f"{path}: no decodable video frames")
+    finally:
+        cap.release()
+
+
+class CameraMotion:
+    """Estimate global motion at 720p while retaining only the previous grayscale frame."""
+
+    def __init__(self):
+        self.speeds = []
+        self.prev = None
+
+    def update(self, t, rgb):
+        g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        if self.prev is not None and t > self.prev[0]:
+            (dx, dy), _ = cv2.phaseCorrelate(self.prev[1], g)
+            self.speeds.append(1280 / g.shape[1] * float(np.hypot(dx, dy)) / (t - self.prev[0]))
+        self.prev = (t, g)
+
+    def median(self):
+        return float(np.median(self.speeds)) if self.speeds else 0.0
 
 
 def camera_motion(frames):
-    """Median global shift between consecutive processed frames, in pixels per second at 1280x720."""
-    v, prev = [], None
+    motion = CameraMotion()
     for t, rgb in frames:
-        g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
-        if prev is not None and t > prev[0]:
-            (dx, dy), _ = cv2.phaseCorrelate(prev[1], g)
-            v.append(2 * float(np.hypot(dx, dy)) / (t - prev[0]))
-        prev = (t, g)
-    return float(np.median(v)) if v else 0.0
+        motion.update(t, rgb)
+    return motion.median()
 
 
 def pipeline(frames, params, arm):
@@ -128,21 +148,23 @@ def evaluate(row, frames, params, arm, motion, snapshots=None):
                 from tools.replay_viewer import render   # lazy: replay_viewer imports this module
                 os.makedirs(snapshots, exist_ok=True)
                 name = f"{row['clip'].replace('/', '_')}_{f['t']:.1f}s.jpg"
-                cv2.imwrite(os.path.join(snapshots, name), render(f, params.T_FLAG), [cv2.IMWRITE_JPEG_QUALITY, 85])
+                if not cv2.imwrite(os.path.join(snapshots, name), render(f, params.T_FLAG), [cv2.IMWRITE_JPEG_QUALITY, 85]):
+                    raise OSError(f"Could not save {name}")
     length = frames[-1][0] if frames else 0.0
     smoke = row["label"] == "smoke"
     start = float(row["smoke_start_s"]) if smoke else None
     end = float(row["smoke_end_s"]) if smoke and row["smoke_end_s"] else length
     hits = [t for t in uploads if smoke and start <= t <= end]
     return {"clip": row["clip"], "label": row["label"], "length": length, "frames": len(frames),
-            "window": (start, end) if smoke else None, "suspect_t": uploads[0] if uploads else None,
+            "window": (start, end) if smoke else None, "alarms": uploads,
+            "suspect_t": hits[0] if hits else uploads[0] if uploads else None,
             "detected": bool(hits), "tts": hits[0] - start if hits else None,
             "false": len(uploads) - len(hits), "gated": gated, "peak": peak, "motion": motion,
             "fixed": motion < FIXED_MAX_PX_S, "notes": row["notes"]}
 
 
 def summary(results):
-    """Counts for the totals line. on_smoke counts use the review of each detected clip's first SUSPECT."""
+    """Counts for the totals line. Review the first in-window detection for each detected clip."""
     smoke = [r for r in results if r["label"] == "smoke"]
     other = [r for r in results if r["label"] != "smoke"]
     tts = [r["tts"] for r in smoke if r["detected"]]
@@ -170,10 +192,9 @@ def table_md(results, params, arm, fps, cmd):
     out = ["# Clip evaluation (ARM-only pipeline, offline)", "",
            f"Generated by `{cmd}` on {time.strftime('%Y-%m-%d %H:%M')}. Do not edit by hand.", "",
            f"Pipeline: letterbox to 1280x720, ARM-fast (640x360, 8x8 tiles), {fps} fps, `detector/golden.py` spec "
-           f"v1 -> `detector/regions.py` -> `detector/state.py`, verdicts stubbed (no verdict), so at most one "
-           f"SUSPECT per clip. Smoke is detected when SUSPECT falls inside the labelled smoke window; any other "
-           f"SUSPECT is a false alarm. The region thresholds (`ArmParams`, notably `MIN_TURBULENCE`) were chosen on "
-           f"these same clips; there is no held-out set.", "",
+           "v1 -> `detector/regions.py` -> `detector/state.py`, with no cloud verdicts. A SUSPECT inside the "
+           "labelled window counts as a detection. Each alarm outside the window counts as a false alarm. "
+           "The default clips were used for tuning. See the [independent evaluation](heldout/RESULTS.md).", "",
            "Non-default parameters: " + (", ".join(
                f"`{k}={v}`" for k, v in {**_diff(params, Params()), **_diff(arm, ArmParams())}.items()) or "none") + ".",
            "",
@@ -189,7 +210,7 @@ def table_md(results, params, arm, fps, cmd):
             res = "false alarm" if r["false"] else "ok (no alarm)"
         win = f"{fmt_s(r['window'][0])}-{fmt_s(r['window'][1])}" if r["window"] else ""
         out.append(f"| `{r['clip']}` | {r['label']} | {r['length']:.1f} | {r['frames']} | {r['motion']:.1f} | {win} | "
-                   f"{fmt_s(r['suspect_t'])} | {fmt_s(r['tts'])} | {res} | "
+                   f"{', '.join(map(fmt_s, r['alarms']))} | {fmt_s(r['tts'])} | {res} | "
                    f"{r['on_smoke'] or ('not reviewed' if r['suspect_t'] is not None else '')} | {r['peak']} | "
                    f"{r['gated']} | {r['notes']} |")
     out += ["", "**Totals:** "
@@ -198,8 +219,7 @@ def table_md(results, params, arm, fps, cmd):
             f"{s['false']} false SUSPECTs in all. Median time to SUSPECT: {fmt_s(s['tts_median']) or 'n/a'} s. "
             f"Fixed-camera smoke clips (median camera motion < {FIXED_MAX_PX_S:g} px/s at 720p, the setting the "
             f"detector is designed for): {s['fixed_detected']} / {s['fixed']} detected.", "",
-            "The time window alone cannot tell whether the alarm is about the smoke, so every SUSPECT frame was saved "
-            "(`--snapshots`) and checked by eye; the verdicts are in `testdata/suspect_review.csv`. "
+            "Reviews in `testdata/suspect_review.csv` refer to the first in-window alarm for each detected clip. "
             f"**Of the {s['detected']} detected smoke clips, the region is on the smoke in {s['on_smoke']['yes']}, "
             f"partly on it in {s['on_smoke']['partly']}, and elsewhere in {s['on_smoke']['no']}"
             + (f" ({s['on_smoke']['']} not reviewed)" if s['on_smoke'][''] else "") +
@@ -241,7 +261,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--labels", default=LABELS_CSV)
     ap.add_argument("--clips", default=CLIPS)
-    ap.add_argument("--fps", type=float, default=3.0)
+    ap.add_argument("--fps", type=float, default=FPS)
     ap.add_argument("--only", help="evaluate only clips whose path contains this text")
     ap.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE", help="override Params/ArmParams fields")
     ap.add_argument("--sweep", nargs="+", metavar="NAME=V1,V2", help="grid of overrides; prints a summary per combination")
@@ -268,6 +288,9 @@ def main():
         r = results[0][-1]
         print(f"{row['clip']}: {r['label']}, {len(frames)} frames, SUSPECT at {fmt_s(r['suspect_t']) or '-'} "
               f"({time.time() - t0:.1f} s)", file=sys.stderr)
+
+    if not results[0]:
+        raise SystemExit("No matching clips could be evaluated. Existing reports were left unchanged.")
 
     if args.sweep:
         print("| " + " | ".join(combos[0]) + " | detected | region on smoke (yes/partly/no/unreviewed) | "

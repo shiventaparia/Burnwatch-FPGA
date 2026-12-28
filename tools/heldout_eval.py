@@ -20,7 +20,7 @@ sys.path.insert(0, ROOT)
 from detector.config import ArmParams, Params  # noqa: E402
 from detector.golden import TileEngine  # noqa: E402
 from detector.pipeline import FPS, Pipeline  # noqa: E402
-from tools.eval_clips import EPOCH, camera_motion, clip_frames, find_clip, read_labels  # noqa: E402
+from tools.eval_clips import EPOCH, CameraMotion, clip_frames, find_clip, read_labels  # noqa: E402
 from tools.replay_viewer import render  # noqa: E402
 
 STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent", "alarm")
@@ -44,13 +44,14 @@ def run_clip(row, tile, snapshots):
         raise SystemExit(f"missing {row['clip']}: run tools/fetch_public_clips.py")
     params, arm = Params(), ArmParams()
     pipe = Pipeline(TileEngine(params, tile=tile), params, arm, "eval", EPOCH)
-    best, alarms, gated, n, t, sparse = 0, [], 0, 0, 0.0, []
+    best, alarms, gated, n, t = 0, [], 0, 0, 0.0
+    motion = CameraMotion()
     for t, rgb in clip_frames(path, FPS, tile):
         f = pipe.step(t, rgb)
         n += 1
         gated += f["gate"]
         if n % 3 == 0:
-            sparse.append((t, rgb if tile == 8 else rgb[::2, ::2]))
+            motion.update(t, rgb if tile == 8 else rgb[::2, ::2])
         if not f["gate"]:
             best = max(best, stage(pipe.tracker, arm))
         if any(a["type"] == "upload" for a in f["actions"]):
@@ -58,11 +59,12 @@ def run_clip(row, tile, snapshots):
             best = 4
             if snapshots:
                 os.makedirs(snapshots, exist_ok=True)
-                view = render(dict(f, rgb=rgb if tile == 8 else rgb[::2, ::2]), params.T_FLAG)
-                cv2.imwrite(os.path.join(snapshots, row["clip"].replace("/", "_") + ".jpg"), view)
+                filename = f"{row['clip'].replace('/', '_')}_{t:.1f}s.jpg"
+                if not cv2.imwrite(os.path.join(snapshots, filename), render(f, params.T_FLAG)):
+                    raise OSError(f"Could not save {filename}")
     name = "gated_out" if best < 4 and gated > n / 2 else STAGES[best]
     return {"clip": row["clip"], "label": row["label"], "seconds": round(t, 1), "alarms": alarms,
-            "stage": name, "gated_frac": round(gated / max(n, 1), 2), "motion": round(camera_motion(sparse), 1)}
+            "stage": name, "gated_frac": round(gated / n, 2), "motion": round(motion.median(), 1)}
 
 
 def summarise(results):
@@ -77,6 +79,24 @@ def summarise(results):
             "clean_minutes": round(hours * 60, 1), "alarm_times_s": delays}
 
 
+def merge(parts, labels):
+    """Reject overlapping chunks, wrong labels, missing clips and mixed tile sizes."""
+    tiles = {part["tile"] for part in parts}
+    if len(tiles) != 1 or not tiles <= {8, 16}:
+        raise ValueError("Parts must share one valid tile mode")
+    unique = {}
+    for part in parts:
+        for result in part["clips"]:
+            name = result["clip"]
+            if name in unique:
+                raise ValueError(f"Duplicate clip: {name}")
+            unique[name] = result
+    expected = [(r["clip"], r["label"]) for r in labels]
+    if sorted((name, r["label"]) for name, r in unique.items()) != sorted(expected):
+        raise ValueError("Parts must match every labelled clip exactly once")
+    return tiles.pop(), [unique[name] for name, _ in expected]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--labels", default=os.path.join(ROOT, "testdata", "heldout_labels.csv"))
@@ -86,31 +106,31 @@ def main():
     ap.add_argument("--snapshots")
     ap.add_argument("--only", default="", help="only clips whose name matches this regular expression")
     args = ap.parse_args()
+    labels = read_labels(args.labels)
     if args.merge:
-        parts = [json.load(open(p, encoding="utf-8")) for p in args.merge]
-        tiles = {p["tile"] for p in parts}
-        unique = {}
-        for c in (c for p in parts for c in p["clips"]):
-            if unique.setdefault(c["clip"], c) != c:
-                raise SystemExit("parts disagree on " + c["clip"])
-        results = list(unique.values())
-        expected = [r["clip"] for r in read_labels(args.labels)]
-        if len(tiles) != 1 or sorted(c["clip"] for c in results) != sorted(expected):
-            raise SystemExit("parts must share one tile mode and cover every clip exactly once")
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump({"tile": tiles.pop(), "summary": summarise(results), "clips": results}, f, indent=1)
-        print(json.dumps(summarise(results)))
-        return
-    results = []
-    for row in read_labels(args.labels):
-        if not re.search(args.only, row["clip"]):
-            continue
-        results.append(run_clip(row, args.tile, args.snapshots))
-        print(json.dumps(results[-1]), flush=True)
+        parts = []
+        for path in args.merge:
+            with open(path, encoding="utf-8") as part:
+                parts.append(json.load(part))
+        try:
+            tile, results = merge(parts, labels)
+        except ValueError as exc:
+            ap.error(str(exc))
+    else:
+        tile, results = args.tile, []
+        for row in labels:
+            if not re.search(args.only, row["clip"]):
+                continue
+            results.append(run_clip(row, tile, args.snapshots))
+            print(json.dumps(results[-1]), flush=True)
+    if not results:
+        ap.error("No clips matched")
+    summary = summarise(results)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
-        json.dump({"tile": args.tile, "summary": summarise(results), "clips": results}, f, indent=1)
-    print(json.dumps(summarise(results)))
+        json.dump({"tile": tile, "summary": summary, "clips": results}, f, indent=1)
+        f.write("\n")
+    print(json.dumps(summary))
 
 
 if __name__ == "__main__":
