@@ -1,6 +1,6 @@
 # testdata/
 
-Videos and generated vectors are git-ignored; the labels and the review of each alarm are tracked.
+The [data separation guide](../docs/field-validation.md) distinguishes synthetic regression, public regression, private tuning and final validation. Public labels and the original review are tracked. Camera recordings stay local.
 
 | Path | Meaning | Current state |
 |---|---|---|
@@ -14,7 +14,7 @@ Videos and generated vectors are git-ignored; the labels and the review of each 
 
 ## Public evaluation set
 
-Run `python tools/fetch_public_clips.py` from the repository root to download about 674 MB of video. The [held-out report](../docs/heldout/RESULTS.md) explains the labels, limitations and commands for both tile sizes. Keep this set separate from the original tuning clips below.
+Run `python tools/fetch_public_clips.py` from the repository root to download about 674 MB of video. The [public regression report](../docs/heldout/RESULTS.md) explains the labels, limitations and commands for both tile sizes. Keep this set separate from the original tuning clips below.
 
 ## FIRESENSE download
 

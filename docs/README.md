@@ -3,7 +3,9 @@
 | File | Purpose | Status |
 |---|---|---|
 | [`contracts.md`](contracts.md) | Shared MQTT, JSON, S3, UDP, detector and vector formats | Active contract/specification |
-| [`heldout/RESULTS.md`](heldout/RESULTS.md) | Public video evaluation with unchanged thresholds and per-clip results | 32 clips, two tile sizes |
+| [`heldout/RESULTS.md`](heldout/RESULTS.md) | Historical public evaluation, now used for regression | 32 clips, two tile sizes |
+| [Field validation](field-validation.md) | Fixed-camera acquisition and evaluation protocol | Awaiting dedicated recordings |
+| [Credits](credits.md) | Author, component history and sources | Current |
 | [`test_table.md`](test_table.md) | Historical FIRESENSE and phone-recording evaluation | 28 tuning clips |
 | [AXI interface and verification](../overlays/rtl_sim/AXIS.md) | Register map, packet recovery and routed timing reports | RTL simulation and out-of-context implementation |
 | [`architecture.mmd`](architecture.mmd) | Mermaid source for the current/intended system boundary | Source |

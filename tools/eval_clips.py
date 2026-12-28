@@ -124,21 +124,27 @@ def camera_motion(frames):
     return motion.median()
 
 
-def pipeline(frames, params, arm):
+def pipeline(frames, params, arm, tile=8):
     """Run the shared live pipeline (detector/pipeline.py). Yields one dict per processed frame."""
-    pipe = Pipeline(TileEngine(params, tile=8), params, arm, CAMERA, EPOCH)
+    pipe = Pipeline(TileEngine(params, tile=tile), params, arm, CAMERA, EPOCH)
     for t, rgb in frames:
         yield pipe.step(t, rgb)
 
 
-def evaluate(row, frames, params, arm, motion, snapshots=None):
-    """Score one clip. frames: list of (t, rgb); motion: camera_motion(frames).
+def evaluate(row, frames, params, arm, motion=None, snapshots=None, tile=8):
+    """Score one clip from an iterable of (t, rgb), optionally reusing a motion estimate.
 
     snapshots: a folder; the annotated frame at each SUSPECT is saved there as <clip>_<t>s.jpg, so a reviewer
     can check that the region is on the smoke (the time window alone can't tell).
     """
     uploads, gated, peak = [], 0, 0
-    for f in pipeline(frames, params, arm):
+    length, count = 0.0, 0
+    measured = CameraMotion() if motion is None else None
+    for f in pipeline(frames, params, arm, tile):
+        length = f["t"]
+        count += 1
+        if measured is not None:
+            measured.update(length, f["rgb"])
         gated += f["gate"]
         if f["region"] is not None:
             peak = max(peak, f["region"].tiles)
@@ -150,12 +156,13 @@ def evaluate(row, frames, params, arm, motion, snapshots=None):
                 name = f"{row['clip'].replace('/', '_')}_{f['t']:.1f}s.jpg"
                 if not cv2.imwrite(os.path.join(snapshots, name), render(f, params.T_FLAG), [cv2.IMWRITE_JPEG_QUALITY, 85]):
                     raise OSError(f"Could not save {name}")
-    length = frames[-1][0] if frames else 0.0
+    if measured is not None:
+        motion = measured.median()
     smoke = row["label"] == "smoke"
     start = float(row["smoke_start_s"]) if smoke else None
     end = float(row["smoke_end_s"]) if smoke and row["smoke_end_s"] else length
     hits = [t for t in uploads if smoke and start <= t <= end]
-    return {"clip": row["clip"], "label": row["label"], "length": length, "frames": len(frames),
+    return {"clip": row["clip"], "label": row["label"], "length": length, "frames": count,
             "window": (start, end) if smoke else None, "alarms": uploads,
             "suspect_t": hits[0] if hits else uploads[0] if uploads else None,
             "detected": bool(hits), "tts": hits[0] - start if hits else None,

@@ -1,11 +1,11 @@
-"""Evaluate, with unchanged parameters, on public clips that no threshold was chosen on.
+"""Run the 32-clip public regression. These videos are separate from final field validation.
 
   python tools/fetch_public_clips.py
   python tools/heldout_eval.py --tile 8 --out runs/heldout8.json
   python tools/heldout_eval.py --tile 16 --out runs/heldout16.json
 
 For every clip it records the furthest stage any tracked region reached, so a miss can be attributed:
-no_flagged_region -> not_persistent -> not_growing -> not_turbulent -> alarm (or gated_out: mostly global change).
+no_flagged_region -> not_persistent -> not_growing -> not_turbulent -> no_stable_source -> alarm.
 """
 import argparse
 import json
@@ -23,7 +23,7 @@ from detector.pipeline import FPS, Pipeline  # noqa: E402
 from tools.eval_clips import EPOCH, CameraMotion, clip_frames, find_clip, read_labels  # noqa: E402
 from tools.replay_viewer import render  # noqa: E402
 
-STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent", "alarm")
+STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent", "no_stable_source", "alarm")
 
 
 def stage(tracker, cfg):
@@ -35,6 +35,8 @@ def stage(tracker, cfg):
     (_, area0, top0, cy0), (_, area, top, cy) = r.history[0], r.history[-1]
     if not (area >= area0 * (1 + cfg.GROW_FRAC) or top0 - top >= cfg.RISE_TILES or cy0 - cy > cfg.CENTROID_RISE):
         return 2
+    if r.turbulence >= cfg.MIN_TURBULENCE and tracker.candidate() is None:
+        return 4
     return 3
 
 
@@ -56,13 +58,13 @@ def run_clip(row, tile, snapshots):
             best = max(best, stage(pipe.tracker, arm))
         if any(a["type"] == "upload" for a in f["actions"]):
             alarms.append(round(t, 1))
-            best = 4
+            best = len(STAGES) - 1
             if snapshots:
                 os.makedirs(snapshots, exist_ok=True)
                 filename = f"{row['clip'].replace('/', '_')}_{t:.1f}s.jpg"
                 if not cv2.imwrite(os.path.join(snapshots, filename), render(f, params.T_FLAG)):
                     raise OSError(f"Could not save {filename}")
-    name = "gated_out" if best < 4 and gated > n / 2 else STAGES[best]
+    name = "gated_out" if not alarms and gated > n / 2 else STAGES[best]
     return {"clip": row["clip"], "label": row["label"], "seconds": round(t, 1), "alarms": alarms,
             "stage": name, "gated_frac": round(gated / n, 2), "motion": round(motion.median(), 1)}
 
@@ -128,7 +130,8 @@ def main():
     summary = summarise(results)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
-        json.dump({"tile": tile, "summary": summary, "clips": results}, f, indent=1)
+        json.dump({"source": "public", "split": "regression", "tile": tile,
+                   "summary": summary, "clips": results}, f, indent=1)
         f.write("\n")
     print(json.dumps(summary))
 

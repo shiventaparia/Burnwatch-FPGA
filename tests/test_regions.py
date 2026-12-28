@@ -124,3 +124,24 @@ def test_long_running_region_keeps_only_the_detection_window():
     assert len(region.history) == 7
     assert region.history[0][0] == 83
     assert tracker.candidate() is None
+
+
+def test_travelling_flicker_cannot_borrow_persistence_from_previous_positions():
+    original = RegionTracker(cfg=ArmParams(MIN_ACTIVE_FRAC=0))
+    guarded = RegionTracker()
+    for i in range(21):
+        image = frame((35-i, 41-i, 30, 36))
+        image[image > 0] = 255 if i % 2 else 80
+        for tracker in (original, guarded):
+            tracker.update(image, False, i * DT)
+    assert original.candidate() is not None
+    assert guarded.candidate() is None
+
+
+def test_flickering_source_can_spread_without_losing_its_anchor():
+    tracker = RegionTracker()
+    for i in range(21):
+        image = frame((35-i, 41, 30, 36))
+        image[image > 0] = 255 if i % 2 else 80
+        tracker.update(image, False, i * DT)
+    assert tracker.candidate() is not None

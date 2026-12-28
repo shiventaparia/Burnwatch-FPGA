@@ -1,4 +1,10 @@
-# Public video evaluation
+# Public video regression
+
+These clips are now the public regression set. Keep them separate from the
+[dedicated tuning and final validation sessions](../field-validation.md).
+The original JSON reports below preserve the earlier tracker as a baseline.
+
+## Historical baseline
 
 The [32 labelled clips](../../testdata/heldout_labels.csv) were held out from threshold selection. Both runs use the [Python reference model](../../detector/golden.py) at three samples per second. The 16 × 16 run uses the same tile size and image geometry as the FPGA.
 

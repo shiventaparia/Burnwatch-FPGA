@@ -84,8 +84,11 @@ class ArmParams:
     VERDICT_TIMEOUT_S: float = 90   # SUSPECT with no verdict this long emits verdict_timeout (once)
     IGNORE_S: float = 180           # REJECTED: the region's tiles are ignored this long
     CLEAR_AFTER_S: float = 60       # CONFIRMED -> CLEAR once the region has been gone this long
+    MIN_ACTIVE_FRAC: float = 0.5   # fraction of the recent samples required at the same tiles (0 disables)
 
     def __post_init__(self):
+        if not 0 <= self.MIN_ACTIVE_FRAC <= 1:
+            raise ValueError("MIN_ACTIVE_FRAC must be in [0, 1]")
         if not 0 < self.SMOOTH <= 1:
             raise ValueError(f"SMOOTH={self.SMOOTH} must be in (0, 1]")
         for f in fields(self):
