@@ -150,6 +150,10 @@ module tb_axil;
             $fclose(file_id);
             wr(6'h10, {30'b0, upd[0], rst[0]});
             if (f % 4 == 2) fault((f / 4) % 3);             // between frames: must not disturb the baselines
+            if (f == 13) begin
+                fault(0);                                   // a dropped reset must remain pending
+                wr(6'h10, {30'b0, upd[0], 1'b0});
+            end
             frame_io();
             count = rst[0] ? 1 : count + 1;
             cov_gated += gate_e; cov_reset += rst; cov_noupdate += (upd == 0);

@@ -32,11 +32,15 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--frames", type=int, default=24)
     args = ap.parse_args()
+    if args.seeds < 1 or not 21 <= args.frames <= 40:
+        ap.error("Use at least one seed and 21 to 40 frames to include the lighting step at frame 20.")
     compiler = shutil.which("verilator") or shutil.which("verilator-cli")
     if not compiler:
         raise SystemExit("Install Verilator 5 with C++ and make, then retry.")
     WORK.mkdir(parents=True, exist_ok=True)
     sv = [f"overlays/rtl_sim/{n}.sv" for n in ("tile_engine", "burnwatch_axis", "burnwatch_axil", "tb_axil")]
+    subprocess.run([compiler, "--lint-only", "-Werror-WIDTH", "--top-module", "burnwatch_top",
+                    *sv[:-1], "overlays/rtl_sim/burnwatch_top.v"], cwd=ROOT, check=True)
     subprocess.run([compiler, "--binary", "--timing", "-Werror-WIDTH", "-j", "2", "--Mdir", str(WORK / "obj"),
                     "--top-module", "tb_axil", *sv], cwd=ROOT, check=True)
     totals = {}
@@ -56,9 +60,13 @@ def main():
         print(f"seed {seed}: {result.stdout}", flush=True)
         if result.returncode or f"AXIL PASS frames={args.frames}" not in result.stdout:
             raise SystemExit(f"seed {seed} failed")
-        for k, v in re.findall(r"(\w+)=(\d+)", result.stdout.split("COV", 1)[1].split("\n")[0]):
+        coverage = re.search(r"^COV (.+)$", result.stdout, re.MULTILINE)
+        if not coverage:
+            raise SystemExit(f"seed {seed} reported no coverage")
+        for k, v in re.findall(r"(\w+)=(\d+)", coverage.group(1)):
             totals[k] = totals.get(k, 0) + int(v)
-    missed = [k for k, v in totals.items() if not v]
+    required = ("gated", "reset", "noupdate", "early", "keep", "nolast", "gap", "stall", "irq_done", "irq_err")
+    missed = [k for k in required if not totals.get(k)]
     print("coverage:", totals)
     if missed:
         raise SystemExit(f"coverage holes: {missed}")

@@ -25,8 +25,10 @@ module axil_formal (input wire ap_clk);
             if ($past(m_axis_tvalid && !m_axis_tready))
                 assert (m_axis_tvalid && $stable(m_axis_tdata) && $stable(m_axis_tlast));
             // A response appears only after its request was accepted.
-            if ($rose(s_axi_bvalid)) assert ($past(s_axi_awvalid && s_axi_awready && s_axi_wvalid && s_axi_wready));
-            if ($rose(s_axi_rvalid)) assert ($past(s_axi_arvalid && s_axi_arready));
+            assert ($rose(s_axi_bvalid) == $past(s_axi_awvalid && s_axi_awready && s_axi_wvalid && s_axi_wready));
+            assert ($rose(s_axi_rvalid) == $past(s_axi_arvalid && s_axi_arready));
+            if ($past(s_axi_awvalid && s_axi_wvalid && !s_axi_awready && !s_axi_bvalid))
+                assert (s_axi_awready && s_axi_wready);
         end
         if (ap_rst_n) begin
             // Never more than one outstanding response; write address and data are accepted together.
@@ -37,6 +39,8 @@ module axil_formal (input wire ap_clk);
             if (m_axis_tlast) assert (m_axis_tvalid);
             cover (m_axis_tvalid && m_axis_tready);
             cover (irq);
+            cover (s_axi_bvalid && s_axi_bready);
+            cover (s_axi_rvalid && s_axi_rready);
         end
     end
 endmodule

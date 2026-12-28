@@ -40,10 +40,13 @@ module burnwatch_axil (
     wire [31:0] frame_count;
 
     // One write and one read outstanding. Address and data are taken together.
-    wire write = ap_rst_n && s_axi_awvalid && s_axi_wvalid && !s_axi_bvalid;
+    // Register READY to avoid combinational paths from the AXI inputs to outputs.
+    // The master keeps both VALID signals and payloads stable until acceptance.
+    logic write_ready;
+    wire write = write_ready && s_axi_awvalid && s_axi_wvalid;
     wire read  = ap_rst_n && s_axi_arvalid && !s_axi_rvalid;
-    assign s_axi_awready = write;
-    assign s_axi_wready = write;
+    assign s_axi_awready = write_ready;
+    assign s_axi_wready = write_ready;
     assign s_axi_arready = ap_rst_n && !s_axi_rvalid;
     assign s_axi_bresp = 2'b00;
     assign s_axi_rresp = 2'b00;
@@ -60,11 +63,12 @@ module burnwatch_axil (
     always_ff @(posedge ap_clk) begin
         if (!ap_rst_n) begin
             s_axi_bvalid <= 0; s_axi_rvalid <= 0; ap_start <= 0; clear_error <= 0; error_seen <= 0;
-            irq_en <= 0; irq_status <= 0;
+            irq_en <= 0; irq_status <= 0; write_ready <= 0;
             // Defaults match detector/config.py Params.
             flags <= 32'h2; kshift <= 32'h0006; weights <= 32'h0008_0404;
             thresh <= 32'h0400_2828; gate <= 32'h05A0_1800;
         end else begin
+            write_ready <= !write_ready && !s_axi_bvalid && s_axi_awvalid && s_axi_wvalid;
             ap_start <= 0;
             clear_error <= 0;
             error_seen <= protocol_error;
