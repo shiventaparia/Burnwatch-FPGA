@@ -27,8 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from detector.config import ArmParams, Params  # noqa: E402
 from detector.golden import TileEngine  # noqa: E402
-from detector.regions import RegionTracker  # noqa: E402
-from detector.state import StateMachine  # noqa: E402
+from detector.pipeline import Pipeline, Sampler, to_rgb  # noqa: E402
 from tools import contracts  # noqa: E402
 from tools.camfeed import letterbox  # noqa: E402
 
@@ -73,25 +72,23 @@ def find_clip(name, clips_dir=CLIPS):
     return None
 
 
-def clip_frames(path, fps):
+def clip_frames(path, fps, tile=8):
     """Yield (t seconds, rgb uint8 [360, 640, 3]) at about `fps` frames per second of clip time."""
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise OSError(f"cannot open {path}")
     native = cap.get(cv2.CAP_PROP_FPS)
     native = native if 1 <= native <= 240 else 25.0
-    i, next_t = 0, 0.0
+    i, sampler = 0, Sampler(fps)
     while cap.grab():
         t = i / native
         i += 1
-        if t + 1e-9 < next_t:
+        if not sampler.due(t):
             continue
-        next_t += 1 / fps
         ok, bgr = cap.retrieve()
         if not ok:
             break
-        rgb = cv2.cvtColor(letterbox(bgr), cv2.COLOR_BGR2RGB)
-        yield t, np.ascontiguousarray(rgb[::2, ::2])
+        yield t, to_rgb(letterbox(bgr), tile)
     cap.release()
 
 
@@ -108,22 +105,10 @@ def camera_motion(frames):
 
 
 def pipeline(frames, params, arm):
-    """Run engine + tracker + state machine. Yields one dict per processed frame."""
-    eng = TileEngine(params, tile=8)
-    tr = RegionTracker(params.T_FLAG, arm)
-    sm = StateMachine(CAMERA, arm)
-    for frame_no, (t, rgb) in enumerate(frames):
-        scores, gate, changed = eng.step(rgb, frame_no % params.UPDATE_EVERY_ARM == 0)
-        region = tr.update(scores, gate, EPOCH + t)
-        cand = None if gate else tr.candidate()
-        actions = sm.step(EPOCH + t, cand, region is not None)
-        for a in actions:
-            if a["type"] == "ignore":
-                tr.ignore(a["mask"], a["until"])
-            elif a["type"] == "rebaseline":
-                eng.reset()
-        yield {"t": t, "rgb": rgb, "scores": scores, "gate": gate, "changed": changed,
-               "region": region, "state": sm.state, "actions": actions}
+    """Run the shared live pipeline (detector/pipeline.py). Yields one dict per processed frame."""
+    pipe = Pipeline(TileEngine(params, tile=8), params, arm, CAMERA, EPOCH)
+    for t, rgb in frames:
+        yield pipe.step(t, rgb)
 
 
 def evaluate(row, frames, params, arm, motion, snapshots=None):

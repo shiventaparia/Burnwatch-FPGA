@@ -3,15 +3,16 @@ import argparse
 import json
 import math
 import time
-from detector.regions import RegionTracker
 from pathlib import Path
 from uuid import uuid4
 
 import cv2
 import numpy as np
 
-from detector.config import Params, IMG_W, IMG_H, TILE_FULL
+from detector.config import ArmParams, Params, IMG_W, IMG_H
 from detector.golden import TileEngine
+from detector.pipeline import FPS, Pipeline, Sampler, to_rgb
+from tools.camfeed import letterbox
 
 
 def hdmi_frames():
@@ -75,14 +76,17 @@ def main():
     source.add_argument("--video")
     source.add_argument("--demo", action="store_true")
     parser.add_argument("--pl-bit", type=Path, help="PYNQ memory-fed tile-engine overlay")
+    parser.add_argument("--rtl-bit", type=Path, help="PYNQ overlay with the handwritten core and AXI DMA")
     parser.add_argument("--bucket", help="Upload suspect JPEGs to this configured BurnWatch S3 bucket")
     parser.add_argument("--camera-id", default="rwa-gate-2")
     parser.add_argument("--view", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("runs"))
     args = parser.parse_args()
-    if args.pl_bit and args.hdmi:
-        parser.error("--hdmi and --pl-bit load different overlays. Use a video or USB camera with --pl-bit.")
-    from tools.contracts import check_camera, s3_key, s3_metadata
+    if args.pl_bit and args.rtl_bit:
+        parser.error("choose one of --pl-bit and --rtl-bit")
+    if (args.pl_bit or args.rtl_bit) and args.hdmi:
+        parser.error("--hdmi loads a different overlay. Use a video or USB camera with --pl-bit or --rtl-bit.")
+    from tools.contracts import check_camera, s3_metadata
     check_camera(args.camera_id)
     s3 = None
     if args.bucket:
@@ -91,57 +95,68 @@ def main():
     out = args.output / uuid4().hex[:12]
     out.mkdir(parents=True)
     params = Params()
-    if args.pl_bit:
+    if args.rtl_bit:
+        from device.axis_engine import AxisEngine
+        engine = AxisEngine(args.rtl_bit, params)
+    elif args.pl_bit:
         from device.pl_engine import PlEngine
         engine = PlEngine(args.pl_bit, params)
     else:
-        engine = TileEngine(params)
-    tracker = RegionTracker(t_flag=params.T_FLAG)
-    state = "CLEAR"
-    last_event = -math.inf
+        engine = TileEngine(params, tile=8)     # the evaluated ARM-fast mode
+    pipe = Pipeline(engine, params, ArmParams(), args.camera_id, time.time())
+    sampler = Sampler(FPS)
     count = events = 0
+    last_t = box = None
+    label = "CLEAR"
+    slow = False
     stream = frames(args)
     try:
         with (out/"events.jsonl").open("w", encoding="utf8") as log:
             for t, frame in stream:
-                frame = cv2.resize(frame, (IMG_W, IMG_H))
-                scores, gate, _ = engine.step(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                tracker.update(scores, gate, t)
-                region = None if gate else tracker.candidate()
-                if region and state == "CLEAR" and t-last_event >= 120:
-                    box, area, score = region.bbox_tiles, region.tiles, round(region.score_mean / 255, 2)
-                    x,y,r,b = [v*TILE_FULL for v in box]
-                    raw = frame.copy() if s3 else None
-                    cv2.rectangle(frame,(x,y),(r-1,b-1),(0,191,255),3)
-                    photo = f"suspect-{count}.jpg"
-                    if not cv2.imwrite(str(out/photo), frame):
-                        raise OSError("Could not save suspect image")
-                    record = dict(frame=count, elapsed_s=round(t,3), state="SUSPECT", tiles=area,
-                                  score=score, bbox_pixels=[x,y,r,b], image=photo)
-                    print(json.dumps(record), file=log, flush=True)
-                    print(f"SUSPECT at {t:.1f}s: {out/photo}", flush=True)
-                    if s3:
-                        ts = int(time.time())
-                        key = s3_key(args.camera_id, ts)
-                        ok, jpeg = cv2.imencode(".jpg", raw, [cv2.IMWRITE_JPEG_QUALITY, 80])
-                        if not ok:
-                            raise OSError("Could not encode evidence")
-                        event = dict(camera=args.camera_id, ts=ts, tiles=area, score=score, bbox=[x,y,r,b])
-                        s3.put_object(Bucket=args.bucket, Key=key, Body=jpeg.tobytes(),
-                                      ContentType="image/jpeg", Metadata=s3_metadata(event))
-                    state, last_event = "SUSPECT", t
-                    events += 1
-                elif not gate and tracker.region is None:
-                    state = "CLEAR"
+                frame = letterbox(frame)
+                if sampler.due(t):
+                    if last_t is not None and t-last_t > 1.5/FPS and not slow:
+                        slow = True
+                        print(f"Warning: sampling below {FPS:g} fps; detection was not evaluated at this rate.", flush=True)
+                    last_t = t
+                    result = pipe.step(t, to_rgb(frame, engine.tile))
+                    box = result["region"].bbox if result["region"] else None
+                    label = "GATED" if result["gate"] else result["state"]
+                    for action in result["actions"]:
+                        if action["type"] == "verdict_timeout":
+                            print("No verdict received for the open event.", flush=True)
+                        if action["type"] != "upload":
+                            continue
+                        event = action["event"]
+                        x,y,r,b = event["bbox"]
+                        marked = frame.copy()
+                        cv2.rectangle(marked,(x,y),(r-1,b-1),(0,191,255),3)
+                        photo = f"suspect-{count}.jpg"
+                        if not cv2.imwrite(str(out/photo), marked):
+                            raise OSError("Could not save suspect image")
+                        record = dict(frame=count, elapsed_s=round(t,3), state="SUSPECT", tiles=event["tiles"],
+                                      score=event["score"], bbox_pixels=event["bbox"], image=photo)
+                        print(json.dumps(record), file=log, flush=True)
+                        print(f"SUSPECT at {t:.1f}s: {out/photo}", flush=True)
+                        if s3:
+                            ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                            if not ok:
+                                raise OSError("Could not encode evidence")
+                            s3.put_object(Bucket=args.bucket, Key=event["s3_key"], Body=jpeg.tobytes(),
+                                          ContentType="image/jpeg", Metadata=s3_metadata(event))
+                        events += 1
                 count += 1
                 if args.view:
-                    cv2.putText(frame,"GATED" if gate else state,(20,45),0,1,(0,200,255),2)
-                    cv2.imshow("BurnWatch | Q to quit",frame)
+                    view = frame.copy()
+                    if box:
+                        cv2.rectangle(view,(box[0],box[1]),(box[2]-1,box[3]-1),(0,191,255),2)
+                    cv2.putText(view,label,(20,45),0,1,(0,200,255),2)
+                    cv2.imshow("BurnWatch | Q to quit",view)
                     if cv2.waitKey(1)&255 in (27,ord("q")):
                         break
     finally:
         stream.close()
-        if args.pl_bit:
+        if args.pl_bit or args.rtl_bit:
             engine.close()
         if args.view:
             cv2.destroyAllWindows()

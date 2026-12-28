@@ -1,0 +1,86 @@
+"""PYNQ driver for the handwritten core: AXI4-Lite registers (burnwatch_axil) plus one AXI DMA.
+
+Same interface as golden.TileEngine and PlEngine. NOT yet run on hardware. Register map: overlays/rtl_sim/AXIS.md.
+"""
+import time
+
+from detector.config import IMG_H, IMG_W, TILE_FULL, TILES_X, TILES_Y
+from tools.contracts import pack_rgb_words
+
+CTRL, STATUS, IRQ_STATUS, FLAGS, KSHIFT, WEIGHTS, THRESH, GATE, CHANGED = (
+    0x00, 0x04, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24)
+START, CLEAR_ERROR = 1, 2                      # CTRL
+IDLE, DONE, ERROR, GATED = 1, 2, 4, 8          # STATUS
+VERSION_REG, VERSION = 0x2C, 0x42570001
+MM2S_DMACR, S2MM_DMACR, DMA_RESET = 0x00, 0x30, 4
+TIMEOUT_S = 5
+
+
+def register_words(p):
+    return {KSHIFT: p.K_SLOW | p.K_FAST << 8,
+            WEIGHTS: p.W_EDGE | p.W_GREY << 8 | p.SCORE_SHIFT << 16,
+            THRESH: p.T_FLAG | p.SAT_MAX << 8 | p.SAT_TOL << 16,
+            GATE: p.T_GLOBAL | p.GATE_TILES << 16}
+
+
+def _wait(condition, what):
+    deadline = time.monotonic() + TIMEOUT_S
+    while not condition():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"{what}. Reload the overlay (this loses the learned baselines).")
+        time.sleep(.0005)
+
+
+class AxisEngine:
+    tile = TILE_FULL
+
+    def __init__(self, bitfile, params, overlay=None, allocate=None):
+        if overlay is None:
+            from pynq import Overlay, allocate
+            overlay = Overlay(str(bitfile))
+        self.ip, self.dma = overlay.burnwatch_0, overlay.axi_dma_0
+        if self.ip.read(VERSION_REG) != VERSION:
+            raise RuntimeError("overlay does not contain the expected BurnWatch register map")
+        self.frame = allocate(shape=(IMG_H*IMG_W,), dtype="uint32")
+        self.scores = allocate(shape=(TILES_Y, TILES_X), dtype="uint8")
+        for offset, value in register_words(params).items():
+            self.ip.write(offset, value)
+        self.reset_pending, self.active = True, False
+
+    def reset(self):
+        self.reset_pending = True
+
+    def step(self, rgb, update_this_frame=True):
+        self.frame[:] = pack_rgb_words(rgb)
+        self.frame.flush()
+        self.ip.write(FLAGS, int(self.reset_pending) | int(update_this_frame) << 1)
+        self.ip.write(IRQ_STATUS, 3)
+        self.active = True
+        self.dma.recvchannel.transfer(self.scores)     # arm the receiver before any input
+        self.ip.write(CTRL, START)
+        self.dma.sendchannel.transfer(self.frame)
+        _wait(lambda: self.ip.read(STATUS) & (DONE | ERROR), "Core timed out")
+        status = self.ip.read(STATUS)
+        if status & ERROR:
+            self._recover()
+            raise RuntimeError("AXI protocol error: frame dropped, baselines kept")
+        _wait(lambda: self.dma.sendchannel.idle and self.dma.recvchannel.idle, "DMA timed out")
+        self.active = False
+        self.reset_pending = False
+        self.scores.invalidate()
+        return self.scores.copy(), bool(status & GATED), self.ip.read(CHANGED) & 0xfff
+
+    def _recover(self):
+        for register in (MM2S_DMACR, S2MM_DMACR):     # DMA first, so no stale beats reach the core
+            self.dma.write(register, DMA_RESET)
+            _wait(lambda: not self.dma.read(register) & DMA_RESET, "DMA reset timed out")
+        self.dma.sendchannel.start()
+        self.dma.recvchannel.start()
+        self.ip.write(CTRL, CLEAR_ERROR)
+        self.ip.write(IRQ_STATUS, 3)
+        self.active = False
+
+    def close(self):
+        if not self.active:
+            self.scores.freebuffer()
+            self.frame.freebuffer()

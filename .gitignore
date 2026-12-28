@@ -56,3 +56,4 @@ Thumbs.db
 .idea/
 /runs/
 /overlays/build/
+/overlays/build_axis/

@@ -1,0 +1,21 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -sv -formal burnwatch_axil.sv burnwatch_axis.sv tile_engine_stub.sv axil_formal.sv
+prep -top axil_formal
+
+[files]
+../overlays/rtl_sim/burnwatch_axil.sv
+../overlays/rtl_sim/burnwatch_axis.sv
+tile_engine_stub.sv
+axil_formal.sv

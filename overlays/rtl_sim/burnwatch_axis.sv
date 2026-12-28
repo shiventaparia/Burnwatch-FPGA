@@ -1,8 +1,8 @@
 `timescale 1ns / 1ps
 // One AXI DMA packet per image. Configuration is sampled on ap_start.
-// After protocol_error, synchronously reset both endpoints before retrying.
+// After protocol_error: reset the DMA, then pulse clear_error. Learned baselines are kept (ap_rst_n wipes them).
 module burnwatch_axis (
-    input wire ap_clk, ap_rst_n, ap_start, reset, update_this_frame,
+    input wire ap_clk, ap_rst_n, ap_start, reset, update_this_frame, clear_error,
     input wire [3:0] k_slow, k_fast,
     input wire [7:0] w_edge, w_grey, t_flag, sat_max,
     input wire [4:0] score_shift,
@@ -34,7 +34,7 @@ module burnwatch_axis (
         (s_axis_tkeep != 4'hf || s_axis_tlast != (pixel == 20'd921599));
 
     tile_engine #(.STREAMING(1)) engine (
-        .ap_rst_n(ap_rst_n && !protocol_error), .ap_start(start),
+        .ap_rst_n(ap_rst_n), .abort(protocol_error), .ap_start(start),
         .ap_idle(core_idle), .ap_done(core_done), .frame_addr(pixel),
         .frame_data(s_axis_tdata), .frame_valid(s_axis_tvalid), .frame_ready(ready),
         .scores(score), .scores_addr(score_index), .scores_valid(score_valid), .*
@@ -64,6 +64,10 @@ module burnwatch_axis (
             ap_done <= 0;
             if (start) busy <= 1;
             if (malformed) protocol_error <= 1;
+            else if (clear_error && protocol_error) begin
+                protocol_error <= 0;
+                busy <= 0;
+            end
             if (core_done && !protocol_error) begin
                 sending <= 1;
                 rd <= 0;

@@ -1,11 +1,13 @@
 """Memory-mapped driver for the BurnWatch 32-bit HLS control interface."""
 import time
 
-from detector.config import IMG_H, IMG_W, TILES_X, TILES_Y
+from detector.config import IMG_H, IMG_W, TILE_FULL, TILES_X, TILES_Y
 from tools.contracts import pack_rgb_words
 
 
 class PlEngine:
+    tile = TILE_FULL    # the overlay takes full 1280x720 frames
+
     def __init__(self, bitfile, params):
         from pynq import Overlay, allocate
         self.overlay = Overlay(str(bitfile))

@@ -3,7 +3,7 @@
 [RTL](burnwatch_axis.sv) · [Testbench](tb_axis.sv) · [Simulation log](reports/axis_sim.txt) · [CI run](https://github.com/shiventaparia/Burnwatch-FPGA/actions/runs/49989986875)
 
 This optional top connects the handwritten core to two 32-bit packet streams.
-It uses one clock and one outstanding frame. It exposes the existing scalar
+It uses one clock and one outstanding frame. `burnwatch_axis` exposes the scalar
 parameters as pins. The separate HLS driver and register map stay unchanged.
 
 ## Transfer contract
@@ -31,12 +31,41 @@ parameters as pins. The separate HLS driver and register map stay unchanged.
    before the receiver necessarily finishes.
 
 Early or absent TLAST on the expected last beat, or any partial input word,
-latches `protocol_error`. Input acceptance stops and no result is issued.
-Reset the source, receiver and core together, discard partial transfers and
-restart at pixel zero. A source that stops sending entirely can wait forever.
-Use a host timeout and reset the full transfer path before reusing buffers.
+latches `protocol_error`. Input acceptance stops, the frame is dropped and no
+result is issued. Recover by resetting the DMA (discarding partial transfers),
+then pulsing `clear_error`; restart at pixel zero. Learned baselines and the frame
+count are kept. Asserting `ap_rst_n` instead wipes them. A source that stops
+sending entirely can wait forever; there is no software abort for that case yet,
+so the host must time out and reload the overlay.
+
+## AXI4-Lite wrapper
+
+`burnwatch_axil` puts these registers around the stream core; `burnwatch_top.v`
+is its block-design top. Driver: `device/axis_engine.py`.
+
+| Offset | Register | Bits |
+|---|---|---|
+| 0x00 | CTRL (write) | 0 start, 1 clear_error; self-clearing |
+| 0x04 | STATUS | 0 idle, 1 done, 2 protocol error, 3 gate |
+| 0x08 | IRQ_EN | 0 done, 1 error |
+| 0x0C | IRQ_STATUS | 0 done, 1 error; write 1 to clear |
+| 0x10 | FLAGS | 0 reset, 1 update_this_frame |
+| 0x14 | K | 3:0 k_slow, 11:8 k_fast |
+| 0x18 | WEIGHTS | 7:0 w_edge, 15:8 w_grey, 20:16 score_shift |
+| 0x1C | THRESH | 7:0 t_flag, 15:8 sat_max, 31:16 sat_tol |
+| 0x20 | GATE | 15:0 t_global, 27:16 gate_tiles |
+| 0x24 | CHANGED | tiles changed in the last frame |
+| 0x28 | FRAMES | frames since baseline reset |
+| 0x2C | VERSION | 0x42570001 |
+
+Tests: `python tools/verify_axil.py` (golden frames, random registers and stalls,
+faulty packets). Handshake proofs: [formal](../../formal/README.md). Block design:
+`overlays/build_axis_pynq.tcl`, which has **never been run**.
 
 ## Measured evidence
+
+These reports are from the RTL **before** the abort path and AXI4-Lite wrapper
+were added. They do not describe the current design.
 
 Vivado 2022.2, xc7z020clg400-1, 10 ns, out-of-context implementation of
 `burnwatch_axis` including the scoring engine and score memory.
@@ -74,11 +103,5 @@ exclusion and sticky faults. These are simulation checks, not formal proofs.
 
 ## PYNQ-Z2 integration boundary
 
-The clock source assumes BUFGCTRL_X0Y0. The 124 inputs and 83 outputs have
-no parent I/O delays. ZPS7-1 is the only DRC warning because PS7 is absent.
-The OOC build produces a checkpoint under `runs/rtl/axis_ooc`. A board overlay
-still needs a processor control interface, DMA, DDR, system timing and a bitstream.
-For a future simple DMA design use 32-bit streams, a length field of at least
-22 bits and a receive buffer of 3,600 bytes. Arm receive before sending the
-3,686,400-byte input. Compare the first returned packet and status with
-the same golden vectors before benchmarking live video.
+The reports above are out-of-context builds of `burnwatch_axis` alone. The full
+overlay (PS7, DMA, DDR, system timing, bitstream) has not been built or tested.

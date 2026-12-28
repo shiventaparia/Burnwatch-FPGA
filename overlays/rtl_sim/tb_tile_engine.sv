@@ -2,7 +2,7 @@
 `include "bw_sim_paths.svh"
 module tb_tile_engine;
     localparam integer PIXELS=1280*720, NT=3600;
-    reg ap_clk=0, ap_rst_n=0, ap_start=0, reset=0, update_this_frame=1;
+    reg ap_clk=0, ap_rst_n=0, ap_start=0, reset=0, update_this_frame=1, abort=0;
     wire ap_idle, ap_done, scores_valid, gate_out;
     reg [3:0] k_slow, k_fast;
     reg [7:0] w_edge, w_grey, t_flag, sat_max;

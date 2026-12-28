@@ -8,6 +8,7 @@ nothing here touches the network, LEDs or a clock.
   SUSPECT   -> REJECTED   verdict with state "REJECTED": emits "ignore" (region tiles, IGNORE_S) and
                           "rebaseline" (the caller calls engine.reset(), F7), then -> CLEAR
   SUSPECT                 no verdict for VERDICT_TIMEOUT_S: stays SUSPECT, emits "verdict_timeout" once
+  SUSPECT   -> CLEAR      only with rearm_unanswered: after that timeout, region gone for CLEAR_AFTER_S
   CONFIRMED -> CLEAR      the region has been gone for CLEAR_AFTER_S
 
 Actions are dicts with a "type":
@@ -22,7 +23,8 @@ from tools import contracts
 
 
 class StateMachine:
-    def __init__(self, camera, cfg=None):
+    def __init__(self, camera, cfg=None, rearm_unanswered=False):
+        self.rearm_unanswered = rearm_unanswered
         self.camera = contracts.check_camera(camera)
         self.cfg = cfg if cfg is not None else ArmParams()
         self.state = "CLEAR"
@@ -50,20 +52,30 @@ class StateMachine:
                 }, contracts.EVENT_FIELDS)
                 self.event_t, self.event_mask = t, candidate.mask.copy()
                 self.last_upload_t, self.timeout_sent = t, False
+                self.gone_since = None
                 out += [self._go("SUSPECT"), {"type": "upload", "event": self.event}]
         elif self.state == "SUSPECT":
             if not self.timeout_sent and t - self.event_t >= c.VERDICT_TIMEOUT_S:
                 self.timeout_sent = True
                 out.append({"type": "verdict_timeout", "ts": self.event["ts"]})
+            # With no verdict (offline, or the cloud is down) re-arm once the region has gone, or one unanswered
+            # event would silence the camera for good. UPLOAD_COOLDOWN_S still limits repeats.
+            if self.rearm_unanswered and self.timeout_sent and self._gone(t, region_present):
+                self.event = None
+                out.append(self._go("CLEAR"))
         elif self.state == "CONFIRMED":
-            if region_present:
-                self.gone_since = None
-            elif self.gone_since is None:
-                self.gone_since = t
-            elif t - self.gone_since >= c.CLEAR_AFTER_S:
+            if self._gone(t, region_present):
                 self.event = None
                 out.append(self._go("CLEAR"))
         return out
+
+    def _gone(self, t, region_present):
+        """True once the region has been absent for CLEAR_AFTER_S."""
+        if region_present:
+            self.gone_since = None
+        elif self.gone_since is None:
+            self.gone_since = t
+        return self.gone_since is not None and t - self.gone_since >= self.cfg.CLEAR_AFTER_S
 
     def on_verdict(self, verdict, t):
         """Apply a verdict (docs/contracts.md section 2). Ignored unless it answers the open SUSPECT event."""
