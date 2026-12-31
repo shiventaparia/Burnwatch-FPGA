@@ -66,6 +66,12 @@ python tools/field_clips.py tune --set MIN_ACTIVE_FRAC=0.5
 python tools/field_clips.py regression
 ```
 
+Select the tracker during tuning. The default follows the largest eligible
+region. Run `python tools/field_clips.py tune --set MULTI_REGION=1` to try
+tracking every eligible region. Choose the tradeoff between misses and false
+alarms using tuning sessions alone. Regression and final scoring reuse the
+saved mode in both tile sizes. Keep the final set sealed until that choice is fixed.
+
 Each tuning run replaces `tune/report.json` with the selected parameters,
 labels, video hashes, detector and evaluation code hash, and results for both tile sizes. Rerun the chosen tuning
 configuration last. Evaluate the optional regression split as often as needed.

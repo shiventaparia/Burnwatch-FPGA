@@ -147,8 +147,9 @@ def test_flickering_source_can_spread_without_losing_its_anchor():
     assert tracker.candidate() is not None
 
 
-def test_periodic_larger_distractor_does_not_restart_smoke_track():
-    tracker = RegionTracker()
+def test_periodic_larger_distractor_steals_only_the_default_track():
+    single = RegionTracker()
+    tracker = RegionTracker(cfg=ArmParams(MULTI_REGION=True))
     candidate = None
     for i in range(24):
         smoke_box = (35 - i // 2, 41, 30, 36)
@@ -159,10 +160,59 @@ def test_periodic_larger_distractor_does_not_restart_smoke_track():
         # Keep the smoke flickering while the distractor stays steady.
         smoke_slice = image[smoke_box[0]:smoke_box[1], smoke_box[2]:smoke_box[3]]
         smoke_slice[:] = 255 if i % 2 else 80
+        single.update(image, False, i * DT)
+        assert len(single.regions) <= 1
+        assert single.candidate() is None
         tracker.update(image, False, i * DT)
+        if i == 9:
+            assert single.region.bbox_tiles == (2, 2, 12, 12)
+            assert len(tracker.regions) == 2
         hit = tracker.candidate()
         if hit is not None:
             candidate = hit
     assert candidate is not None
     assert abs(candidate.first_t - DT) < 1e-9  # frame 0 raw=80 smooths to 32 < T_FLAG
     assert candidate.bbox_tiles[0] == 30 and candidate.bbox_tiles[2] == 36
+
+
+def test_default_tie_follows_first_label_even_when_later_label_has_history():
+    tracker = RegionTracker(cfg=ArmParams(SMOOTH=1))
+    first = (2, 6, 2, 6)
+    second = (20, 24, 20, 24)
+    tracker.update(frame(second), False, 0)
+    region = tracker.update(frame(first, second), False, 1)
+    assert region.bbox_tiles == (2, 2, 6, 6)
+    assert region.first_t == 1
+    assert tracker.regions == [region]
+
+
+def test_multi_region_gate_and_drop_preserve_then_clear_all_tracks():
+    tracker = RegionTracker(cfg=ArmParams(MULTI_REGION=True))
+    primary = tracker.update(frame((2, 6, 2, 6), (15, 20, 15, 20)), False, 0)
+    assert tracker.update(frame(), True, 1) is primary
+    assert len(tracker.regions) == 2
+    tracker.break_track()
+    assert tracker.regions == [] and tracker.region is None
+    assert tracker.candidate() is None
+
+
+def test_multi_region_split_and_merge_assign_each_history_once():
+    tracker = RegionTracker(cfg=ArmParams(MULTI_REGION=True, SMOOTH=1))
+    whole = (5, 10, 2, 14)
+    left, right = (5, 10, 2, 5), (5, 10, 8, 14)
+    parent = tracker.update(frame(whole), False, 0)
+    tracker.update(frame(left, right), False, 1)
+    assert len(tracker.regions) == 2
+    assert parent.bbox_tiles == (8, 5, 14, 10)
+    child, = [r for r in tracker.regions if r is not parent]
+    assert child.first_t == 1
+    assert tracker.update(frame(whole), False, 2) is parent
+    assert tracker.regions == [parent] and len(parent.history) == 3
+
+
+def test_default_filters_ignored_tiles_before_picking_largest():
+    tracker = RegionTracker(cfg=ArmParams(SMOOTH=1))
+    large, small = (1, 12, 1, 12), (20, 24, 20, 24)
+    tracker.ignore(frame(large), until=2)
+    assert tracker.update(frame(large, small), False, 1).bbox_tiles == (20, 20, 24, 24)
+    assert tracker.update(frame(large, small), False, 2).first_t == 2

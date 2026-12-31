@@ -5,9 +5,9 @@ Floats are fine here: this never goes to HW. Time is always passed in (seconds);
 Per processed frame (gated frames are skipped and change nothing):
   1. s = (1 - SMOOTH)*s + SMOOTH*scores                    temporal smoothing (default 0.6 / 0.4)
   2. mask = s >= T_FLAG, minus any ignore masks still active  (REJECTED cooldown)
-  3. 8-connected components with >= MIN_TILES tiles
-  4. Match each component one-to-one to existing tracks by bbox overlap (highest IoU first);
-     unmatched components start new tracks so a bigger unrelated blob cannot reset an ongoing track
+  3. By default track only the largest 8-connected component with >= MIN_TILES tiles.
+     Continue its history while bounding boxes overlap. An unrelated larger blob can steal the track.
+  4. With MULTI_REGION, match all eligible components to tracks one-to-one by highest IoU.
   5. candidate() returns the largest qualifying track that has lasted >= PERSIST_S and, over the last
      PERSIST_S seconds, grew by GROW_FRAC of its area, or moved its top edge up >= RISE_TILES, or moved
      its centroid up. It must also be turbulent: the mean over its tiles and over the window of
@@ -95,7 +95,11 @@ class RegionTracker:
 
         n, labels, stats, cents = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
         detected = []
-        for i in range(1, n):
+        components = range(1, n)
+        if not self.cfg.MULTI_REGION and n > 1:
+            # Preserve the old first-label tie break before considering any track history.
+            components = (1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])),)
+        for i in components:
             area = int(stats[i, cv2.CC_STAT_AREA])
             if area < self.cfg.MIN_TILES:
                 continue
@@ -107,20 +111,12 @@ class RegionTracker:
             self.region = None
             return None
 
-        # Greedy one-to-one matching by IoU (ties broken by overlap area, then oldest track).
-        pairs = []
-        for prev_i, prev in enumerate(self.regions):
-            for det_i, (_, bbox, _, _, _) in enumerate(detected):
-                inter = _overlap_area(prev.bbox_tiles, bbox)
-                if inter > 0:
-                    pairs.append((_iou(prev.bbox_tiles, bbox), inter, -prev.first_t, prev_i, det_i))
-        pairs.sort(reverse=True)
-        matched_prev, matched_det, assignment = set(), set(), {}
-        for _, _, _, prev_i, det_i in pairs:
-            if prev_i not in matched_prev and det_i not in matched_det:
-                matched_prev.add(prev_i)
-                matched_det.add(det_i)
-                assignment[det_i] = self.regions[prev_i]
+        if self.cfg.MULTI_REGION:
+            assignment = self._match_all(detected)
+        elif self.region is not None and _overlap_area(self.region.bbox_tiles, detected[0][1]):
+            assignment = {0: self.region}
+        else:
+            assignment = {}
 
         next_regions = []
         for det_i, (area, bbox, comp_mask, top, cy) in enumerate(detected):
@@ -136,6 +132,23 @@ class RegionTracker:
         self.regions = next_regions
         self.region = max(self.regions, key=lambda r: (r.tiles, -r.first_t))
         return self.region
+
+    def _match_all(self, detected):
+        # Greedy one-to-one matching by IoU (ties broken by overlap area, then oldest track).
+        pairs = []
+        for prev_i, prev in enumerate(self.regions):
+            for det_i, (_, bbox, _, _, _) in enumerate(detected):
+                inter = _overlap_area(prev.bbox_tiles, bbox)
+                if inter > 0:
+                    pairs.append((_iou(prev.bbox_tiles, bbox), inter, -prev.first_t, prev_i, det_i))
+        pairs.sort(reverse=True)
+        matched_prev, matched_det, assignment = set(), set(), {}
+        for _, _, _, prev_i, det_i in pairs:
+            if prev_i not in matched_prev and det_i not in matched_det:
+                matched_prev.add(prev_i)
+                matched_det.add(det_i)
+                assignment[det_i] = self.regions[prev_i]
+        return assignment
 
     def _qualifies(self, r):
         c = self.cfg

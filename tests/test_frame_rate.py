@@ -1,6 +1,7 @@
 """The live runner's decision must depend on the scene, not on how fast frames arrive."""
 import json
 
+import cv2
 import numpy as np
 import pytest
 
@@ -34,6 +35,35 @@ def test_same_alarm_at_3_10_and_30_fps(tmp_path, monkeypatch, rising):
     assert at10 == pytest.approx(at3, abs=0.11) and at30 == pytest.approx(at3, abs=0.11)
 
 
+def test_video_cli_can_keep_a_smaller_smoke_like_track(tmp_path, monkeypatch):
+    """Exercise the video decoder, default CLI settings, tracker and saved alert together."""
+    from tools.synthetic_regression import scene as synthetic_scene
+
+    clip = tmp_path / "distractor.avi"
+    writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"MJPG"), 3, (1280, 720))
+    try:
+        assert writer.isOpened()
+        for i in range(30):
+            frame = synthetic_scene("rising_patch", i)
+            if i in (12, 21):
+                frame[32:352, 32:352] = 128
+            writer.write(frame)
+    finally:
+        writer.release()
+
+    def alerts(name, *flags):
+        folder = tmp_path / name
+        monkeypatch.setattr("sys.argv", ["burnwatch.py", "--video", str(clip), "--output", str(folder), *flags])
+        burnwatch.main()
+        log = next(folder.glob("*/events.jsonl"))
+        return [json.loads(line) for line in log.read_text().splitlines()]
+
+    assert alerts("single") == []
+    event, = alerts("multi", "--multi-region")
+    assert event["state"] == "SUSPECT" and event["tracker"] == "multi"
+    assert event["bbox_pixels"][0] >= 544  # right-hand patch, clear of the distractor
+
+
 def test_live_runner_skips_only_confirmed_drops(tmp_path, monkeypatch, capsys):
     from device import axis_engine as ax
     from detector.golden import TileEngine
@@ -63,6 +93,7 @@ def test_live_runner_skips_only_confirmed_drops(tmp_path, monkeypatch, capsys):
     assert "Input frames dropped after recovery: 1" in capsys.readouterr().out
     records = next(tmp_path.glob("*/events.jsonl")).read_text().splitlines()
     assert len(records) == 1
+    assert json.loads(records[0])["tracker"] == "single"
     assert json.loads(records[0])["elapsed_s"] >= 13.0  # rebuild persistence after the gap
 
     engine = Intermittent(TimeoutError("no acknowledgement"))

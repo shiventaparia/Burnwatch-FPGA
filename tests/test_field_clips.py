@@ -92,6 +92,7 @@ def test_separate_sessions_and_no_identical_video(prepared, name, data, message)
 
 
 def test_final_is_one_pass_in_both_modes_with_saved_settings(prepared):
+    field.score(prepared, "tune", {"MIN_TILES": "7", "MULTI_REGION": "1"})
     row(prepared, "final", "day2/clear", b"third")
     with pytest.raises(ValueError, match="both smoke and non-smoke"):
         field.score(prepared, "final")
@@ -101,6 +102,7 @@ def test_final_is_one_pass_in_both_modes_with_saved_settings(prepared):
     assert set(field.score(prepared, "final")) == {"8", "16"}
     report = json.loads((prepared / "final" / "report.json").read_text())
     assert report["split"] == "final" and report["arm"]["MIN_TILES"] == 7
+    assert report["arm"]["MULTI_REGION"] is True
     with pytest.raises(ValueError, match="already exist"):
         field.score(prepared, "final")
 
