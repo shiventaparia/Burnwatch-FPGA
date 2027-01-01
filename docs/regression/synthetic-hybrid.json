@@ -1,0 +1,230 @@
+{
+  "source": "synthetic",
+  "split": "regression",
+  "fps": 3.0,
+  "cases": [
+    {
+      "scene": "empty",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": false,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "empty",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": false,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "travelling",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": true,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "travelling",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": true,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "short_flash",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": false,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "short_flash",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": false,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "rising_patch",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": true,
+      "unguarded_candidate": true,
+      "alarms_s": [
+        7.667
+      ],
+      "passed": true,
+      "boxes": [
+        [
+          560,
+          272,
+          720,
+          656
+        ]
+      ],
+      "onset_s": 1.667,
+      "delay_s": 6.0
+    },
+    {
+      "scene": "rising_patch",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": true,
+      "unguarded_candidate": true,
+      "alarms_s": [
+        7.667
+      ],
+      "passed": true,
+      "boxes": [
+        [
+          560,
+          272,
+          720,
+          656
+        ]
+      ],
+      "onset_s": 1.667,
+      "delay_s": 6.0
+    },
+    {
+      "scene": "distractor",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": true,
+      "unguarded_candidate": true,
+      "alarms_s": [
+        7.667
+      ],
+      "passed": true,
+      "boxes": [
+        [
+          560,
+          272,
+          720,
+          656
+        ]
+      ],
+      "onset_s": 1.667,
+      "delay_s": 6.0
+    },
+    {
+      "scene": "distractor",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": true,
+      "unguarded_candidate": true,
+      "alarms_s": [
+        7.667
+      ],
+      "passed": true,
+      "boxes": [
+        [
+          560,
+          272,
+          720,
+          656
+        ]
+      ],
+      "onset_s": 1.667,
+      "delay_s": 6.0
+    },
+    {
+      "scene": "short_occlusion",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": true,
+      "unguarded_candidate": true,
+      "alarms_s": [
+        7.667
+      ],
+      "passed": true,
+      "boxes": [
+        [
+          560,
+          272,
+          720,
+          656
+        ]
+      ],
+      "onset_s": 1.667,
+      "delay_s": 6.0
+    },
+    {
+      "scene": "short_occlusion",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": true,
+      "unguarded_candidate": true,
+      "alarms_s": [
+        7.667
+      ],
+      "passed": true,
+      "boxes": [
+        [
+          560,
+          272,
+          720,
+          656
+        ]
+      ],
+      "onset_s": 1.667,
+      "delay_s": 6.0
+    },
+    {
+      "scene": "lost_source",
+      "tile": 8,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": true,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    },
+    {
+      "scene": "lost_source",
+      "tile": 16,
+      "frames": 36,
+      "expected_alarm": false,
+      "unguarded_candidate": true,
+      "alarms_s": [],
+      "passed": true,
+      "boxes": [],
+      "onset_s": null,
+      "delay_s": null
+    }
+  ],
+  "tracker": "hybrid"
+}

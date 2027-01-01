@@ -24,6 +24,7 @@ jobs:
       - run: python -m pytest -q
       - run: python burnwatch.py --demo
       - run: python tools/synthetic_regression.py
+      - run: python tools/synthetic_regression.py --hybrid
   formal:
     runs-on: ubuntu-26.04
     timeout-minutes: 10

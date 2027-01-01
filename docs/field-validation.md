@@ -68,7 +68,9 @@ python tools/field_clips.py regression
 
 Select the tracker during tuning. The default follows the largest eligible
 region. Run `python tools/field_clips.py tune --set MULTI_REGION=1` to try
-tracking every eligible region. Choose the tradeoff between misses and false
+tracking every eligible region. To test hybrid tracking, run
+`python tools/field_clips.py tune --set HYBRID=1`. These two options are
+mutually exclusive. Choose the tradeoff between misses and false
 alarms using tuning sessions alone. Regression and final scoring reuse the
 saved mode in both tile sizes. Keep the final set sealed until that choice is fixed.
 

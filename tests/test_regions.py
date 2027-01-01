@@ -3,6 +3,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -186,8 +187,9 @@ def test_default_tie_follows_first_label_even_when_later_label_has_history():
     assert tracker.regions == [region]
 
 
-def test_multi_region_gate_and_drop_preserve_then_clear_all_tracks():
-    tracker = RegionTracker(cfg=ArmParams(MULTI_REGION=True))
+@pytest.mark.parametrize("mode", ["MULTI_REGION", "HYBRID"])
+def test_multi_region_gate_and_drop_preserve_then_clear_all_tracks(mode):
+    tracker = RegionTracker(cfg=ArmParams(**{mode: True}))
     primary = tracker.update(frame((2, 6, 2, 6), (15, 20, 15, 20)), False, 0)
     assert tracker.update(frame(), True, 1) is primary
     assert len(tracker.regions) == 2
@@ -196,8 +198,9 @@ def test_multi_region_gate_and_drop_preserve_then_clear_all_tracks():
     assert tracker.candidate() is None
 
 
-def test_multi_region_split_and_merge_assign_each_history_once():
-    tracker = RegionTracker(cfg=ArmParams(MULTI_REGION=True, SMOOTH=1))
+@pytest.mark.parametrize("mode", ["MULTI_REGION", "HYBRID"])
+def test_multi_region_split_and_merge_assign_each_history_once(mode):
+    tracker = RegionTracker(cfg=ArmParams(SMOOTH=1, **{mode: True}))
     whole = (5, 10, 2, 14)
     left, right = (5, 10, 2, 5), (5, 10, 8, 14)
     parent = tracker.update(frame(whole), False, 0)

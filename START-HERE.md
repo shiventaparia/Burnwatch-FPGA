@@ -12,7 +12,17 @@ From this folder, install the two runtime dependencies with `python -m pip insta
 object can interrupt a smaller smoke track. To follow all eligible regions,
 append `--multi-region` to any command above. That setting raised alarms on
 more smoke and non-smoke clips in the [public comparison](docs/regression/README.md#public-clips).
-The local event log identifies the tracker as `single` or `multi`.
+Use `--hybrid` to keep secondary tracks while checking for a sustained
+source in the same area. Choose just one tracking option. The local event
+log identifies the tracker as `single`, `multi` or `hybrid`.
+
+```sh
+python tools/synthetic_regression.py --hybrid
+python burnwatch.py --video runs/synthetic/regression/hybrid/distractor.avi --hybrid
+```
+
+The example saves one alert around the growing patch on the right while
+a larger object moves on the left. This is a generated scene.
 
 Run `python tools/synthetic_regression.py` for a camera-free check of sustained motion, a brief flash, an empty view and a rising smoke-like patch. See the [field validation guide](docs/field-validation.md) for the separate real-camera recorder and dataset splits.
 

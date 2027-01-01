@@ -279,13 +279,17 @@ def split_params(overrides):
     p_names = {f.name for f in dataclasses.fields(Params)}
     a_names = {f.name: f.type for f in dataclasses.fields(ArmParams)}
     p_kw = {k: int(v) for k, v in overrides.items() if k in p_names}
-    a_kw = {k: (float(v) if a_names[k] in (float, "float") else int(v))
-            for k, v in overrides.items() if k in a_names and k != "MULTI_REGION"}
-    if "MULTI_REGION" in overrides:
-        value = float(overrides["MULTI_REGION"])
-        if value not in (0, 1):
-            raise ValueError("MULTI_REGION must be 0 or 1")
-        a_kw["MULTI_REGION"] = bool(value)
+    a_kw = {}
+    for key, value in overrides.items():
+        if key not in a_names:
+            continue
+        if a_names[key] in (bool, "bool"):
+            value = float(value)
+            if value not in (0, 1):
+                raise ValueError(f"{key} must be 0 or 1")
+            a_kw[key] = bool(value)
+        else:
+            a_kw[key] = float(value) if a_names[key] in (float, "float") else int(value)
     unknown = set(overrides) - p_names - set(a_names)
     if unknown:
         raise SystemExit(f"unknown parameter(s): {', '.join(sorted(unknown))}")
@@ -341,10 +345,10 @@ def main():
               "fixed-camera detected | false SUSPECTs | non-smoke clips with a false SUSPECT | median time to SUSPECT s |")
         print("|" + "---|" * (len(combos[0]) + 6))
         review = read_review()
-        for c, res in zip(combos, results):
+        for c, (_, arm), res in zip(combos, configs, results):
             # The by-eye annotations describe boxes from the single-region tracker.
             # A second track can alarm at the same timestamp on a different box.
-            attach_review(res, {} if c.get("MULTI_REGION") else review)
+            attach_review(res, review if arm.tracker == "single" else {})
             s = summary(res)
             vals = " | ".join(f"{v:g}" for v in c.values())
             o = s["on_smoke"]
@@ -354,7 +358,7 @@ def main():
                   f"{fmt_s(s['tts_median'])} |")
         return
 
-    attach_review(results[0], {} if configs[0][1].MULTI_REGION else read_review())
+    attach_review(results[0], read_review() if configs[0][1].tracker == "single" else {})
     cmd = "python tools/eval_clips.py" + "".join(f" {a}" for a in sys.argv[1:])
     md = table_md(results[0], *configs[0], args.fps, cmd)
     if not args.only:

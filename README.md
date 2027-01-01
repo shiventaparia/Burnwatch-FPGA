@@ -27,17 +27,21 @@ The synthetic demo processes 48 frames and raises one suspect event at about 7.7
 The [camera-free regression](tools/synthetic_regression.py) checks two tile sizes on four artificial scenes. Both modes reject a travelling object, a short flash and an empty scene while detecting a rising patch with a stationary base. The [field recorder](docs/field-validation.md) keeps tuning, regression and final sessions separate. Dedicated fixed-camera validation is pending.
 
 **The default follows the largest eligible region. A larger object can hide smoke.**
-Add `--multi-region` to a run to keep tracking smaller regions, for example
-`python burnwatch.py --video scene.mp4 --multi-region --view`. On the
-[32 public clips](docs/regression/README.md#public-clips), this raised alarms
-on more smoke-labelled clips and more than doubled the false alarms.
+Use `--multi-region` to retain every eligible track or try
+`python burnwatch.py --video scene.mp4 --hybrid --view`. The [hybrid tracker](detector/README.md#hybrid)
+checks that the region expands over time and looks for sustained local
+flicker in smaller tracks. On [32 public clips](docs/regression/README.md#public-clips)
+it matched multi-region's smoke-clip alarm count and the default's false-alarm
+count. It remains opt-in pending independent field validation.
 
 | Tile size | Tracker | Smoke clips missed | Non-smoke clips with an alarm |
 |---|---|---:|---:|
 | 8 × 8 | Largest only (default) | 2 / 8 | 7 / 24 |
 | 8 × 8 | Multi-region | 1 / 8 | 15 / 24 |
+| 8 × 8 | Hybrid | 1 / 8 | 7 / 24 |
 | 16 × 16 | Largest only (default) | 3 / 8 | 5 / 24 |
 | 16 × 16 | Multi-region | 1 / 8 | 14 / 24 |
+| 16 × 16 | Hybrid | 1 / 8 | 5 / 24 |
 
 A miss means no alarm anywhere in a smoke-labelled clip. A box may land away from smoke. These clips lack measured smoke onset times, so they cannot establish detection delay. See [per-clip alarm times](docs/regression/trackers.csv) and the separate [28-clip tuning set](docs/test_table.md).
 
