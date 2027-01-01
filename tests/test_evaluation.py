@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from detector.config import ArmParams, Params
-from tools import eval_clips, heldout_eval
+from tools import compare_trackers, eval_clips, heldout_eval
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,8 +28,10 @@ def test_public_report_matches_labels_and_alarm_totals(tile, path):
 @pytest.mark.parametrize("tile, tracker, missed, false, rate", [
     (8, "single", {"furg/Car1", "furg/house5"}, 7, 11.8),
     (8, "multi", {"furg/house5"}, 15, 25.3),
+    (8, "hybrid", {"furg/house5"}, 7, 11.8),
     (16, "single", {"furg/Car1", "furg/car2", "furg/house5"}, 5, 8.4),
     (16, "multi", {"furg/house5"}, 14, 23.6),
+    (16, "hybrid", {"furg/house5"}, 5, 8.4),
 ])
 def test_paired_public_results(tile, tracker, missed, false, rate):
     labels = eval_clips.read_labels(ROOT / "testdata" / "heldout_labels.csv")
@@ -62,6 +64,26 @@ def test_heldout_rejects_mixed_tracker_chunks():
              for mode, row in zip(("single", "multi"), labels)]
     with pytest.raises(ValueError, match="tracker"):
         heldout_eval.merge(parts, labels)
+    with pytest.raises(ValueError, match="tracker"):
+        heldout_eval.merge([dict(parts[0], tracker="hybrid"), parts[1]], labels)
+
+
+def test_compare_all_modes_replays_identical_scores_and_checks_both_baselines():
+    import numpy as np
+
+    row = dict(clip="synthetic", label="smoke", single8_s="", multi8_s="6.0")
+    samples = []
+    for i in range(21):
+        scores = np.zeros((45, 80), dtype=np.uint8)
+        scores[2:18, 1:17] = 120
+        scores[35-i//3:41, 52:58] = 110 if i % 2 else 245
+        scores.setflags(write=False)
+        samples.append((i / 3, (scores, False, 0)))
+    result = compare_trackers.compare([(row, samples)], Params(), 8, 2)
+    assert result["summary"]["single"]["missed"] == ["synthetic"]
+    assert result["clips"][0]["multi"] == result["clips"][0]["hybrid"] == [6.0]
+    with pytest.raises(ValueError, match="archived"):
+        compare_trackers.compare([(dict(row, multi8_s=""), samples)], Params(), 8, 1)
 
 
 def test_multi_region_override_must_be_explicit():
@@ -75,23 +97,23 @@ def test_multi_region_override_must_be_explicit():
         eval_clips.split_params({"MULTI_REGION": 0.5})
 
 
-@pytest.mark.parametrize("multi", [False, True])
-def test_public_cli_tags_tracker_and_passes_mode_to_each_clip(tmp_path, monkeypatch, multi):
+@pytest.mark.parametrize("mode, flags", [("single", []), ("multi", ["--multi-region"]), ("hybrid", ["--hybrid"])])
+def test_public_cli_tags_tracker_and_passes_mode_to_each_clip(tmp_path, monkeypatch, mode, flags):
     calls = []
 
-    def run_clip(row, tile, snapshots, *, multi_region, clips_dir):
-        calls.append((row["clip"], tile, multi_region, clips_dir))
+    def run_clip(row, tile, snapshots, *, multi_region, hybrid, clips_dir):
+        calls.append((row["clip"], tile, multi_region, hybrid, clips_dir))
         return dict(clip=row["clip"], label=row["label"], alarms=[], seconds=10)
 
     monkeypatch.setattr(heldout_eval, "run_clip", run_clip)
     out = tmp_path / "report.json"
     args = ["heldout_eval.py", "--tile", "16", "--only", "^furg/Car1$", "--clips", "cache", "--out", str(out)]
-    monkeypatch.setattr("sys.argv", args + (["--multi-region"] if multi else []))
+    monkeypatch.setattr("sys.argv", args + flags)
     heldout_eval.main()
     result = json.loads(out.read_text())
-    assert result["tracker"] == ("multi" if multi else "single")
+    assert result["tracker"] == mode
     assert (result["source"], result["split"]) == ("public", "regression")
-    assert calls == [("furg/Car1", 16, multi, "cache")]
+    assert calls == [("furg/Car1", 16, mode == "multi", mode == "hybrid", "cache")]
 
 
 def test_merge_preserves_tracker_and_rejects_incompatible_inputs(tmp_path, monkeypatch):

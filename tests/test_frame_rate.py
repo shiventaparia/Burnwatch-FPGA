@@ -62,6 +62,8 @@ def test_video_cli_can_keep_a_smaller_smoke_like_track(tmp_path, monkeypatch):
     event, = alerts("multi", "--multi-region")
     assert event["state"] == "SUSPECT" and event["tracker"] == "multi"
     assert event["bbox_pixels"][0] >= 544  # right-hand patch, clear of the distractor
+    hybrid, = alerts("hybrid", "--hybrid")
+    assert hybrid["tracker"] == "hybrid" and hybrid["bbox_pixels"][0] >= 544
 
 
 def test_live_runner_skips_only_confirmed_drops(tmp_path, monkeypatch, capsys):

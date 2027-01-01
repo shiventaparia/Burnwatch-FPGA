@@ -7,7 +7,8 @@ Per processed frame (gated frames are skipped and change nothing):
   2. mask = s >= T_FLAG, minus any ignore masks still active  (REJECTED cooldown)
   3. By default track only the largest 8-connected component with >= MIN_TILES tiles.
      Continue its history while bounding boxes overlap. An unrelated larger blob can steal the track.
-  4. With MULTI_REGION, match all eligible components to tracks one-to-one by highest IoU.
+  4. MULTI_REGION and HYBRID match eligible components one-to-one by highest IoU.
+     HYBRID requires sustained local evidence for tracks displaced by a larger object.
   5. candidate() returns the largest qualifying track that has lasted >= PERSIST_S and, over the last
      PERSIST_S seconds, grew by GROW_FRAC of its area, or moved its top edge up >= RISE_TILES, or moved
      its centroid up. It must also be turbulent: the mean over its tiles and over the window of
@@ -15,6 +16,7 @@ Per processed frame (gated frames are skipped and change nothing):
      static pattern does not, and a single step (something appearing once) adds little.
 """
 from collections import deque
+from statistics import median
 
 import cv2
 import numpy as np
@@ -27,6 +29,7 @@ class Region:
 
     def __init__(self, t):
         self.first_t = t
+        self.leading_since = None
         self.history = deque()          # (t, area, top_row, centroid_row)
         self.mask = None           # bool [45, 80]
         self.bbox_tiles = None
@@ -56,6 +59,17 @@ def _iou(a, b):
     area_a = (a[2] - a[0]) * (a[3] - a[1])
     area_b = (b[2] - b[0]) * (b[3] - b[1])
     return inter / (area_a + area_b - inter)
+
+
+def _rises_or_grows(start, end, cfg):
+    area0, top0, cy0 = start
+    area, top, cy = end
+    return (area >= area0 * (1 + cfg.GROW_FRAC) or top0 - top >= cfg.RISE_TILES
+            or cy0 - cy > cfg.CENTROID_RISE)
+
+
+def _median_shape(rows):
+    return tuple(median(row[i] for row in rows) for i in (1, 2, 3))
 
 
 class RegionTracker:
@@ -96,7 +110,7 @@ class RegionTracker:
         n, labels, stats, cents = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
         detected = []
         components = range(1, n)
-        if not self.cfg.MULTI_REGION and n > 1:
+        if self.cfg.tracker == "single" and n > 1:
             # Preserve the old first-label tie break before considering any track history.
             components = (1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])),)
         for i in components:
@@ -111,7 +125,7 @@ class RegionTracker:
             self.region = None
             return None
 
-        if self.cfg.MULTI_REGION:
+        if self.cfg.tracker != "single":
             assignment = self._match_all(detected)
         elif self.region is not None and _overlap_area(self.region.bbox_tiles, detected[0][1]):
             assignment = {0: self.region}
@@ -131,6 +145,14 @@ class RegionTracker:
 
         self.regions = next_regions
         self.region = max(self.regions, key=lambda r: (r.tiles, -r.first_t))
+        if self.cfg.HYBRID:
+            # Record dominance before candidate() changes the displayed region.
+            leader = max(self.regions, key=lambda r: r.history[-1][1])
+            for r in self.regions:
+                if r is not leader:
+                    r.leading_since = None
+                elif r.leading_since is None:
+                    r.leading_since = t
         return self.region
 
     def _match_all(self, detected):
@@ -155,11 +177,7 @@ class RegionTracker:
         t_now = r.history[-1][0]
         if t_now - r.first_t < c.PERSIST_S:
             return False
-        _, area, top, cy = r.history[-1]
-        _, area0, top0, cy0 = r.history[0]
-        grew = area >= area0 * (1 + c.GROW_FRAC)
-        rose = top0 - top >= c.RISE_TILES or cy0 - cy > c.CENTROID_RISE
-        if not (grew or rose):
+        if not _rises_or_grows(r.history[0][1:], r.history[-1][1:], c):
             return False
         window = np.stack([s[r.mask] for _, s in self.recent]).astype(np.float32)
         variation = np.abs(np.diff(window, axis=0))
@@ -173,7 +191,44 @@ class RegionTracker:
             fluctuating = variation.mean(axis=0) >= c.MIN_TURBULENCE
             if np.count_nonzero(active & fluctuating) < c.MIN_TILES:
                 return False
-        return True
+        return not c.HYBRID or self._consistent_track(r, window)
+
+    def _consistent_track(self, r, window):
+        """Verify the direction over time, then check interrupted tracks for a local source."""
+        c = self.cfg
+        now = r.history[-1][0]
+        mid = now - c.PERSIST_S / 2
+        history = list(r.history)
+        cut = sum(row[0] < mid for row in history)
+        if min(cut, len(history) - cut) < 2:
+            return False
+        # Smoothing can leave an occluded region active. Require fresh evidence.
+        support = window[-1] >= self.t_flag
+        if np.count_nonzero(support) < c.MIN_TILES:
+            return False
+        # Horizontal translation can grow the smoothed trailing edge for one frame.
+        # Require growth or rise between typical positions in the two halves too.
+        area0, top0, cy0 = _median_shape(history[:cut])
+        area, top, cy = _median_shape(history[cut:])
+        # A rigid object carries its centroid with its top. A contracting object
+        # can lift its centroid without ever moving its top edge.
+        # A fractional lead can be just the smoothed trailing edge of a rigid object.
+        expands_up = top0 - top - max(0, cy0 - cy) >= c.RISE_TILES
+        if not (area >= area0 * (1 + c.GROW_FRAC) or expands_up):
+            return False
+        if r.leading_since is not None and now - r.leading_since >= c.PERSIST_S:
+            return True
+
+        # A smaller source needs the same neighbouring tiles to flicker in both halves.
+        for part in (window[:cut], window[cut:]):
+            support &= (part >= self.t_flag).mean(axis=0) >= c.MIN_ACTIVE_FRAC
+            support &= np.abs(np.diff(part, axis=0)).mean(axis=0) >= c.MIN_TURBULENCE
+        if np.count_nonzero(support) < c.MIN_TILES:
+            return False
+        local = np.zeros_like(r.mask, dtype=np.uint8)
+        local[r.mask] = support
+        _, _, stats, _ = cv2.connectedComponentsWithStats(local, connectivity=8)
+        return bool(np.any(stats[1:, cv2.CC_STAT_AREA] >= c.MIN_TILES))
 
     def candidate(self):
         """The largest tracked region that has persisted and is rising or spreading, else None."""

@@ -72,7 +72,7 @@ def frames(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
         "The default tracker follows the largest region. A larger moving object can hide smoke. "
-        "Multi-region tracking can catch smaller regions and raise more false alarms."))
+        "Multi-region tracking can raise more false alarms. Hybrid checks smaller sources over time."))
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--hdmi", action="store_true", help="PYNQ-Z2 base overlay HDMI input")
     source.add_argument("--camera", type=int)
@@ -83,8 +83,9 @@ def main():
     parser.add_argument("--bucket", help="Upload suspect JPEGs to this configured BurnWatch S3 bucket")
     parser.add_argument("--camera-id", default="rwa-gate-2")
     parser.add_argument("--view", action="store_true")
-    parser.add_argument("--multi-region", action="store_true",
-                        help="track all eligible regions (more false alarms on the public clips)")
+    tracking = parser.add_mutually_exclusive_group()
+    tracking.add_argument("--multi-region", action="store_true", help="track all eligible regions")
+    tracking.add_argument("--hybrid", action="store_true", help="verify persistent sources on secondary tracks")
     parser.add_argument("--output", type=Path, default=Path("runs"))
     args = parser.parse_args()
     if args.pl_bit and args.rtl_bit:
@@ -108,8 +109,9 @@ def main():
         engine = PlEngine(args.pl_bit, params)
     else:
         engine = TileEngine(params, tile=8)     # the evaluated ARM-fast mode
-    pipe = Pipeline(engine, params, ArmParams(MULTI_REGION=args.multi_region), args.camera_id, time.time())
-    print("Tracking all eligible regions." if args.multi_region else "Tracking the largest region only.")
+    arm = ArmParams(MULTI_REGION=args.multi_region, HYBRID=args.hybrid)
+    pipe = Pipeline(engine, params, arm, args.camera_id, time.time())
+    print(f"Tracker: {arm.tracker}")
     sampler = Sampler(FPS)
     count = events = dropped = 0
     last_t = box = None
@@ -153,7 +155,7 @@ def main():
                         if not cv2.imwrite(str(out/photo), marked):
                             raise OSError("Could not save suspect image")
                         record = dict(frame=count, elapsed_s=round(t,3), state="SUSPECT", tiles=event["tiles"],
-                                      tracker="multi" if args.multi_region else "single",
+                                      tracker=arm.tracker,
                                       score=event["score"], bbox_pixels=event["bbox"], image=photo)
                         print(json.dumps(record), file=log, flush=True)
                         print(f"SUSPECT at {t:.1f}s: {out/photo}", flush=True)

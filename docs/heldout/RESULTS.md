@@ -50,7 +50,15 @@ python tools/heldout_eval.py --tile 8 --out runs/single8.json
 python tools/heldout_eval.py --tile 8 --multi-region --out runs/multi8.json
 python tools/heldout_eval.py --tile 16 --out runs/single16.json
 python tools/heldout_eval.py --tile 16 --multi-region --out runs/multi16.json
+python tools/heldout_eval.py --tile 8 --hybrid --out runs/hybrid8.json
+python tools/heldout_eval.py --tile 16 --hybrid --out runs/hybrid16.json
 ```
+
+To score the videos once per tile size and replay all three trackers, run
+`python tools/compare_trackers.py --out runs/trackers.json`. This checks
+video hashes and both legacy modes against [the archived times](../regression/trackers.csv).
+It reports process CPU time for the software pipeline after scoring.
+Use Python 3.11 or later for this comparison tool.
 
 Keep the same input files and labels across runs. Use `--clips PATH` if the
 public videos are already cached elsewhere. Each report records the tracker

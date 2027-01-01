@@ -3,9 +3,10 @@
   python tools/fetch_public_clips.py
   python tools/heldout_eval.py --tile 8 --out runs/single8.json
   python tools/heldout_eval.py --tile 8 --multi-region --out runs/multi8.json
+  python tools/heldout_eval.py --tile 8 --hybrid --out runs/hybrid8.json
 
 For misses the diagnostic stage describes the primary region. All tracked regions can trigger an alarm.
-no_flagged_region -> not_persistent -> not_growing -> not_turbulent -> no_stable_source -> alarm.
+no_flagged_region -> not_persistent -> not_growing -> not_turbulent -> no_stable_source / unconfirmed -> alarm.
 """
 import argparse
 import json
@@ -23,7 +24,8 @@ from detector.pipeline import FPS, Pipeline  # noqa: E402
 from tools.eval_clips import EPOCH, CameraMotion, classify_alarms, clip_frames, find_clip, read_labels  # noqa: E402
 from tools.replay_viewer import render  # noqa: E402
 
-STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent", "no_stable_source", "alarm")
+STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent",
+          "no_stable_source", "unconfirmed", "alarm")
 PUBLIC_LABELS = os.path.join(ROOT, "testdata", "heldout_labels.csv")
 
 
@@ -37,15 +39,15 @@ def stage(tracker, cfg):
     if not (area >= area0 * (1 + cfg.GROW_FRAC) or top0 - top >= cfg.RISE_TILES or cy0 - cy > cfg.CENTROID_RISE):
         return 2
     if r.turbulence >= cfg.MIN_TURBULENCE and tracker.candidate() is None:
-        return 4
+        return 5 if cfg.HYBRID else 4
     return 3
 
 
-def run_clip(row, tile, snapshots, *, multi_region=False, clips_dir=None):
+def run_clip(row, tile, snapshots, *, multi_region=False, hybrid=False, clips_dir=None):
     path = find_clip(row["clip"]) if clips_dir is None else find_clip(row["clip"], clips_dir)
     if path is None:
         raise SystemExit(f"missing {row['clip']}: run tools/fetch_public_clips.py")
-    params, arm = Params(), ArmParams(MULTI_REGION=multi_region)
+    params, arm = Params(), ArmParams(MULTI_REGION=multi_region, HYBRID=hybrid)
     pipe = Pipeline(TileEngine(params, tile=tile), params, arm, "eval", EPOCH)
     best, alarms, raw_alarms, gated, n, t = 0, [], [], 0, 0, 0.0
     motion = CameraMotion()
@@ -106,7 +108,7 @@ def summarise(results):
 def merge(parts, labels):
     """Require matching modes and provenance, with each labelled clip present exactly once."""
     trackers = {part.get("tracker") for part in parts}
-    if len(trackers) != 1 or not trackers <= {None, "unspecified", "single", "multi"}:
+    if len(trackers) != 1 or not trackers <= {None, "unspecified", "single", "multi", "hybrid"}:
         raise ValueError("Parts must share one tracker mode")
     datasets = {(p.get("source"), p.get("split")) for p in parts}
     if len(datasets) != 1 or not datasets <= {(None, None), ("public", "regression"), ("custom", "regression")}:
@@ -133,14 +135,16 @@ def main():
     ap.add_argument("--tile", type=int, choices=(8, 16), help="tile size (default 8, inferred for --merge)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--clips", help="alternate root for cached public videos")
-    ap.add_argument("--multi-region", action="store_true", help="track all eligible regions (default largest only)")
+    tracking = ap.add_mutually_exclusive_group()
+    tracking.add_argument("--multi-region", action="store_true", help="track all eligible regions")
+    tracking.add_argument("--hybrid", action="store_true", help="verify persistent sources on secondary tracks")
     ap.add_argument("--merge", nargs="+", help="combine the JSON results of chunked runs instead of running")
     ap.add_argument("--snapshots")
     ap.add_argument("--only", default="", help="only clips whose name matches this regular expression")
     args = ap.parse_args()
     labels = read_labels(args.labels)
     source = "public" if os.path.samefile(args.labels, PUBLIC_LABELS) else "custom"
-    tracker = "multi" if args.multi_region else "single"
+    tracker = ArmParams(MULTI_REGION=args.multi_region, HYBRID=args.hybrid).tracker
     if args.merge:
         parts = []
         for path in args.merge:
@@ -152,9 +156,10 @@ def main():
                 ap.error("--tile does not match the input reports")
             if parts[0].get("source", source) != source:
                 ap.error("input reports do not match the requested dataset")
-            tracker = parts[0].get("tracker", "unspecified")
-            if args.multi_region and tracker != "multi":
-                ap.error("--multi-region needs multi-region reports")
+            mode = parts[0].get("tracker", "unspecified")
+            if (args.multi_region or args.hybrid) and tracker != mode:
+                ap.error("requested tracker does not match input reports")
+            tracker = mode
         except ValueError as exc:
             ap.error(str(exc))
     else:
@@ -163,7 +168,7 @@ def main():
             if not re.search(args.only, row["clip"]):
                 continue
             results.append(run_clip(row, tile, args.snapshots, multi_region=args.multi_region,
-                                    clips_dir=args.clips))
+                                    hybrid=args.hybrid, clips_dir=args.clips))
             print(json.dumps(results[-1]), flush=True)
     if not results:
         ap.error("No clips matched")
