@@ -8,13 +8,19 @@ From this folder, install the two runtime dependencies with `python -m pip insta
 | USB or laptop camera | `python burnwatch.py --camera 0 --view` |
 | Recorded clip | `python burnwatch.py --video "C:\videos\scene.mp4" --view` |
 
+**Tracking choice.** The default follows the largest eligible region. A larger
+object can interrupt a smaller smoke track. To follow all eligible regions,
+append `--multi-region` to any command above. That setting raised alarms on
+more smoke and non-smoke clips in the [public comparison](docs/regression/README.md#public-clips).
+The local event log identifies the tracker as `single` or `multi`.
+
 Run `python tools/synthetic_regression.py` for a camera-free check of sustained motion, a brief flash, an empty view and a rising smoke-like patch. See the [field validation guide](docs/field-validation.md) for the separate real-camera recorder and dataset splits.
 
 Keep the camera fixed and start with a clear view so the reference model can learn the background. Press Q in the preview to stop. Omit --view for batch processing. Every run creates its own folder under runs with an events.jsonl log and one annotated JPEG per suspect event. Timestamps are seconds from the start of the input. Choose a different results directory with --output.
 
 The runner samples about 3 frames per second of source time. The default software scorer uses 640 × 360 inputs. Both FPGA paths use 1280 × 720. The tracker looks for a flickering region that persists for six seconds and rises or spreads. Global scene changes suppress detection. A warning appears if the source falls behind.
 
-The runner saves at most one suspect per camera every two minutes during a run. Without a verdict, it waits 90 seconds, then requires the region to remain absent for 60 seconds before re-arming. The preview shows local detector state. Review each image yourself. See the [public clip results](docs/heldout/RESULTS.md) for missed events and false alarms.
+The runner saves at most one suspect per camera every two minutes during a run. Without a verdict, it waits 90 seconds, then requires the region to remain absent for 60 seconds before re-arming. The preview shows local detector state. Review each image yourself.
 
 ## PYNQ and cloud operation
 

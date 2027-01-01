@@ -3,7 +3,15 @@
 These clips are now the public regression set. Keep them separate from the
 [dedicated tuning and final validation sessions](../field-validation.md).
 The original JSON reports below preserve the earlier tracker as a baseline.
-See the [current public regression results](../regression/README.md#public-clips) for the updated tracker.
+See the [paired tracker comparison](../regression/README.md#public-clips) for the current results.
+
+## Tracker choice
+
+The default follows the largest region. A larger object can interrupt a
+smaller smoke track. Passing `--multi-region` retains the tracker introduced
+in [PR #3](https://github.com/shiventaparia/Burnwatch-FPGA/pull/3). It
+alarmed on more smoke clips and more non-smoke clips. The historical
+tables and JSON files below predate PR #3.
 
 ## Historical baseline
 
@@ -38,9 +46,17 @@ The [download script](../../tools/fetch_public_clips.py) pins revisions of [FURG
 
 ```sh
 python tools/fetch_public_clips.py
-python tools/heldout_eval.py --tile 8 --out runs/heldout8.json
-python tools/heldout_eval.py --tile 16 --out runs/heldout16.json
+python tools/heldout_eval.py --tile 8 --out runs/single8.json
+python tools/heldout_eval.py --tile 8 --multi-region --out runs/multi8.json
+python tools/heldout_eval.py --tile 16 --out runs/single16.json
+python tools/heldout_eval.py --tile 16 --multi-region --out runs/multi16.json
 ```
+
+Keep the same input files and labels across runs. Use `--clips PATH` if the
+public videos are already cached elsewhere. Each report records the tracker
+and tile size. Only merge chunks from the same mode and dataset. The stage
+for a missed clip describes the primary region. It cannot explain why every
+other region failed to qualify.
 
 Add `--snapshots runs/review8` to save an annotated image at every alarm. Use `--only '^furg/car2$'` for a quick check. Running `python burnwatch.py --video testdata/clips/furg/car2.mp4` reproduces the ARM-fast alarm at 16.7 seconds.
 

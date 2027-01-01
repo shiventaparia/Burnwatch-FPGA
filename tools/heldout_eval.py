@@ -1,10 +1,10 @@
 """Run the 32-clip public regression. These videos are separate from final field validation.
 
   python tools/fetch_public_clips.py
-  python tools/heldout_eval.py --tile 8 --out runs/heldout8.json
-  python tools/heldout_eval.py --tile 16 --out runs/heldout16.json
+  python tools/heldout_eval.py --tile 8 --out runs/single8.json
+  python tools/heldout_eval.py --tile 8 --multi-region --out runs/multi8.json
 
-For every clip it records the furthest stage any tracked region reached, so a miss can be attributed:
+For misses the diagnostic stage describes the primary region. All tracked regions can trigger an alarm.
 no_flagged_region -> not_persistent -> not_growing -> not_turbulent -> no_stable_source -> alarm.
 """
 import argparse
@@ -24,6 +24,7 @@ from tools.eval_clips import EPOCH, CameraMotion, classify_alarms, clip_frames, 
 from tools.replay_viewer import render  # noqa: E402
 
 STAGES = ("no_flagged_region", "not_persistent", "not_growing", "not_turbulent", "no_stable_source", "alarm")
+PUBLIC_LABELS = os.path.join(ROOT, "testdata", "heldout_labels.csv")
 
 
 def stage(tracker, cfg):
@@ -40,11 +41,11 @@ def stage(tracker, cfg):
     return 3
 
 
-def run_clip(row, tile, snapshots):
-    path = find_clip(row["clip"])
+def run_clip(row, tile, snapshots, *, multi_region=False, clips_dir=None):
+    path = find_clip(row["clip"]) if clips_dir is None else find_clip(row["clip"], clips_dir)
     if path is None:
         raise SystemExit(f"missing {row['clip']}: run tools/fetch_public_clips.py")
-    params, arm = Params(), ArmParams()
+    params, arm = Params(), ArmParams(MULTI_REGION=multi_region)
     pipe = Pipeline(TileEngine(params, tile=tile), params, arm, "eval", EPOCH)
     best, alarms, raw_alarms, gated, n, t = 0, [], [], 0, 0, 0.0
     motion = CameraMotion()
@@ -103,7 +104,13 @@ def summarise(results):
 
 
 def merge(parts, labels):
-    """Reject overlapping chunks, wrong labels, missing clips and mixed tile sizes."""
+    """Require matching modes and provenance, with each labelled clip present exactly once."""
+    trackers = {part.get("tracker") for part in parts}
+    if len(trackers) != 1 or not trackers <= {None, "unspecified", "single", "multi"}:
+        raise ValueError("Parts must share one tracker mode")
+    datasets = {(p.get("source"), p.get("split")) for p in parts}
+    if len(datasets) != 1 or not datasets <= {(None, None), ("public", "regression"), ("custom", "regression")}:
+        raise ValueError("Parts must come from the same regression dataset")
     tiles = {part["tile"] for part in parts}
     if len(tiles) != 1 or not tiles <= {8, 16}:
         raise ValueError("Parts must share one valid tile mode")
@@ -122,14 +129,18 @@ def merge(parts, labels):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--labels", default=os.path.join(ROOT, "testdata", "heldout_labels.csv"))
-    ap.add_argument("--tile", type=int, choices=(8, 16), default=8)
+    ap.add_argument("--labels", default=PUBLIC_LABELS)
+    ap.add_argument("--tile", type=int, choices=(8, 16), help="tile size (default 8, inferred for --merge)")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--clips", help="alternate root for cached public videos")
+    ap.add_argument("--multi-region", action="store_true", help="track all eligible regions (default largest only)")
     ap.add_argument("--merge", nargs="+", help="combine the JSON results of chunked runs instead of running")
     ap.add_argument("--snapshots")
     ap.add_argument("--only", default="", help="only clips whose name matches this regular expression")
     args = ap.parse_args()
     labels = read_labels(args.labels)
+    source = "public" if os.path.samefile(args.labels, PUBLIC_LABELS) else "custom"
+    tracker = "multi" if args.multi_region else "single"
     if args.merge:
         parts = []
         for path in args.merge:
@@ -137,21 +148,29 @@ def main():
                 parts.append(json.load(part))
         try:
             tile, results = merge(parts, labels)
+            if args.tile is not None and args.tile != tile:
+                ap.error("--tile does not match the input reports")
+            if parts[0].get("source", source) != source:
+                ap.error("input reports do not match the requested dataset")
+            tracker = parts[0].get("tracker", "unspecified")
+            if args.multi_region and tracker != "multi":
+                ap.error("--multi-region needs multi-region reports")
         except ValueError as exc:
             ap.error(str(exc))
     else:
-        tile, results = args.tile, []
+        tile, results = args.tile or 8, []
         for row in labels:
             if not re.search(args.only, row["clip"]):
                 continue
-            results.append(run_clip(row, tile, args.snapshots))
+            results.append(run_clip(row, tile, args.snapshots, multi_region=args.multi_region,
+                                    clips_dir=args.clips))
             print(json.dumps(results[-1]), flush=True)
     if not results:
         ap.error("No clips matched")
     summary = summarise(results)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
-        json.dump({"source": "public", "split": "regression", "tile": tile,
+        json.dump({"source": source, "split": "regression", "tile": tile, "tracker": tracker,
                    "summary": summary, "clips": results}, f, indent=1)
         f.write("\n")
     print(json.dumps(summary))

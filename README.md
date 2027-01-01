@@ -26,14 +26,20 @@ The synthetic demo processes 48 frames and raises one suspect event at about 7.7
 
 The [camera-free regression](tools/synthetic_regression.py) checks two tile sizes on four artificial scenes. Both modes reject a travelling object, a short flash and an empty scene while detecting a rising patch with a stationary base. The [field recorder](docs/field-validation.md) keeps tuning, regression and final sessions separate. Dedicated fixed-camera validation is pending.
 
-On the [32 public regression clips](docs/regression/README.md#public-clips), the updated tracker reproduced every alarm and timestamp from the [historical baseline](docs/heldout/RESULTS.md). The new motion check has yet to reduce false alarms on these videos. Full resolution uses the FPGA input geometry.
+**The default follows the largest eligible region. A larger object can hide smoke.**
+Add `--multi-region` to a run to keep tracking smaller regions, for example
+`python burnwatch.py --video scene.mp4 --multi-region --view`. On the
+[32 public clips](docs/regression/README.md#public-clips), this raised alarms
+on more smoke-labelled clips and more than doubled the false alarms.
 
-| Mode | Input | Smoke clips with an alarm | Non-smoke clips with an alarm |
+| Tile size | Tracker | Smoke clips missed | Non-smoke clips with an alarm |
 |---|---|---:|---:|
-| ARM-fast, 8 × 8 tiles | 640 × 360 | 6 / 8 | 7 / 24 |
-| Full, 16 × 16 tiles | 1280 × 720 | 5 / 8 | 5 / 24 |
+| 8 × 8 | Largest only (default) | 2 / 8 | 7 / 24 |
+| 8 × 8 | Multi-region | 1 / 8 | 15 / 24 |
+| 16 × 16 | Largest only (default) | 3 / 8 | 5 / 24 |
+| 16 × 16 | Multi-region | 1 / 8 | 14 / 24 |
 
-An alarm anywhere in a smoke clip counts in this table. The supplied visual review placed three of the six ARM-fast boxes clearly on smoke. The recordings lack onset times, so the table cannot establish detection delay. The [earlier 28-clip evaluation](docs/test_table.md) used the tuning set and different labels.
+A miss means no alarm anywhere in a smoke-labelled clip. A box may land away from smoke. These clips lack measured smoke onset times, so they cannot establish detection delay. See [per-clip alarm times](docs/regression/trackers.csv) and the separate [28-clip tuning set](docs/test_table.md).
 
 ## How it works
 

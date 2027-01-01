@@ -1,4 +1,5 @@
 """Guard reported benchmark counts and the association between alerts and reviewed frames."""
+import csv
 import json
 from pathlib import Path
 from unittest.mock import Mock
@@ -24,6 +25,28 @@ def test_public_report_matches_labels_and_alarm_totals(tile, path):
     assert all((r["stage"] == "alarm") == bool(r["alarms"]) for r in clips)
 
 
+@pytest.mark.parametrize("tile, tracker, missed, false, rate", [
+    (8, "single", {"furg/Car1", "furg/house5"}, 7, 11.8),
+    (8, "multi", {"furg/house5"}, 15, 25.3),
+    (16, "single", {"furg/Car1", "furg/car2", "furg/house5"}, 5, 8.4),
+    (16, "multi", {"furg/house5"}, 14, 23.6),
+])
+def test_paired_public_results(tile, tracker, missed, false, rate):
+    labels = eval_clips.read_labels(ROOT / "testdata" / "heldout_labels.csv")
+    with (ROOT / "docs" / "regression" / "trackers.csv").open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert len({r["sha256"] for r in rows}) == len(rows) == 32
+    assert sum(int(r["samples"]) for r in rows) == 7141
+    clips = [dict(clip=r["clip"], label=r["label"], seconds=float(r["seconds"]),
+                  alarms=[float(t) for t in r[f"{tracker}{tile}_s"].split()]) for r in rows]
+    heldout_eval.merge([dict(tile=tile, tracker=tracker, clips=clips)], labels)
+    assert {r["clip"] for r in clips if r["label"] == "smoke" and not r["alarms"]} == missed
+    assert sum(len(r["alarms"]) for r in clips if r["label"] != "smoke") == false
+    summary = heldout_eval.summarise(clips)
+    assert summary["clean_clips_alarmed"] == f"{false}/24"
+    assert summary["false_alarms_per_hour"] == rate
+
+
 def test_reject_inconsistent_benchmark_chunks():
     labels = [{"clip": "a", "label": "smoke"}, {"clip": "b", "label": "other"}]
     a, b = ({"tile": 8, "clips": [r]} for r in labels)
@@ -31,6 +54,63 @@ def test_reject_inconsistent_benchmark_chunks():
     for parts in ([a], [a, a, b], [a, dict(b, tile=16)], [a, dict(b, clips=[dict(labels[1], label="smoke")])]):
         with pytest.raises(ValueError):
             heldout_eval.merge(parts, labels)
+
+
+def test_heldout_rejects_mixed_tracker_chunks():
+    labels = [dict(clip="a", label="smoke"), dict(clip="b", label="other")]
+    parts = [dict(tile=8, tracker=mode, clips=[row])
+             for mode, row in zip(("single", "multi"), labels)]
+    with pytest.raises(ValueError, match="tracker"):
+        heldout_eval.merge(parts, labels)
+
+
+def test_multi_region_override_must_be_explicit():
+    assert eval_clips.split_params({})[1].MULTI_REGION is False
+    assert eval_clips.split_params({"MULTI_REGION": 0})[1].MULTI_REGION is False
+    assert eval_clips.split_params({"MULTI_REGION": 1})[1].MULTI_REGION is True
+    assert eval_clips.split_params({"MULTI_REGION": "0.0"})[1].MULTI_REGION is False
+    with pytest.raises(TypeError, match="MULTI_REGION"):
+        ArmParams(MULTI_REGION="False")
+    with pytest.raises(ValueError):
+        eval_clips.split_params({"MULTI_REGION": 0.5})
+
+
+@pytest.mark.parametrize("multi", [False, True])
+def test_public_cli_tags_tracker_and_passes_mode_to_each_clip(tmp_path, monkeypatch, multi):
+    calls = []
+
+    def run_clip(row, tile, snapshots, *, multi_region, clips_dir):
+        calls.append((row["clip"], tile, multi_region, clips_dir))
+        return dict(clip=row["clip"], label=row["label"], alarms=[], seconds=10)
+
+    monkeypatch.setattr(heldout_eval, "run_clip", run_clip)
+    out = tmp_path / "report.json"
+    args = ["heldout_eval.py", "--tile", "16", "--only", "^furg/Car1$", "--clips", "cache", "--out", str(out)]
+    monkeypatch.setattr("sys.argv", args + (["--multi-region"] if multi else []))
+    heldout_eval.main()
+    result = json.loads(out.read_text())
+    assert result["tracker"] == ("multi" if multi else "single")
+    assert (result["source"], result["split"]) == ("public", "regression")
+    assert calls == [("furg/Car1", 16, multi, "cache")]
+
+
+def test_merge_preserves_tracker_and_rejects_incompatible_inputs(tmp_path, monkeypatch):
+    labels = tmp_path / "labels.csv"
+    labels.write_text("clip,label,smoke_start_s,smoke_end_s,notes\na,other,,,\n")
+    path, out = tmp_path / "part.json", tmp_path / "out.json"
+    part = dict(source="custom", split="regression", tracker="multi", tile=16,
+                clips=[dict(clip="a", label="other", alarms=[], seconds=1)])
+    path.write_text(json.dumps(part))
+    args = ["heldout_eval.py", "--labels", str(labels), "--merge", str(path), "--out", str(out)]
+    monkeypatch.setattr("sys.argv", args)
+    heldout_eval.main()
+    result = json.loads(out.read_text())
+    assert result["tile"] == 16 and result["tracker"] == "multi" and result["source"] == "custom"
+    monkeypatch.setattr("sys.argv", args + ["--tile", "8"])
+    with pytest.raises(SystemExit):
+        heldout_eval.main()
+    with pytest.raises(ValueError, match="dataset"):
+        heldout_eval.merge([part, dict(part, source="fixed-camera", split="final")], [])
 
 
 def test_review_uses_first_alarm_inside_window(monkeypatch):
