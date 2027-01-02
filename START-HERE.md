@@ -16,8 +16,9 @@ Use `--hybrid` to keep secondary tracks while checking for a sustained
 source in the same area. To add an experimental check for smoke above
 visible flames, try `python burnwatch.py --video scene.mp4 --plume --view`.
 Choose just one tracker. In plume mode the event log identifies the
-evidence as `plume` for a colour-based location or `scores` for hybrid
-tracking. The score still measures the original tile response and can
+evidence as `plume` for a colour-based location, `aligned` for a box
+refined relative to a moving source or `scores` for a verified hybrid
+track. The score still measures the original tile response and can
 be low even on a visible plume.
 
 ```sh

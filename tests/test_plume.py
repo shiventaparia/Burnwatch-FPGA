@@ -150,3 +150,56 @@ def test_video_cli_records_plume_evidence_and_coordinates(monkeypatch, tmp_path)
         result = compare_trackers.compare([(row, samples[tile])], params, tile, 1)
         assert result["clips"][0]["locations"]["plume"] == [
             dict(t=record["elapsed_s"], bbox=record["bbox_pixels"], evidence="plume")]
+
+
+def _score_hit(i):
+    # A rising high-score distractor far from the coloured source.
+    scores = np.zeros((45, 80), np.uint8)
+    scores[32-i//3:40, 4:12] = 240 if i % 2 else 100
+    return scores
+
+
+def test_moving_source_repositions_the_score_box_without_mutating_the_track():
+    tracker = RegionTracker(cfg=ArmParams(PLUME=True))
+    for i in range(19):
+        tracker.update(_score_hit(i), False, i/3, scene(i, x=25+i))
+        hit = tracker.candidate()
+        if i < 18:
+            assert hit is None
+    assert hit.evidence == "aligned" and tracker.candidate() is hit
+    assert hit.bbox_tiles == (43, 12, 53, 22)
+    assert tracker.regions[0].bbox_tiles[0] == 4
+    tracker.break_track()
+    assert not tracker.previews and tracker.candidate() is None
+
+
+@pytest.mark.parametrize("kind", ["disconnected", "source_only", "sign", "ignored"])
+def test_aligned_check_rejects_unrelated_evidence(kind):
+    tracker = RegionTracker(cfg=ArmParams(PLUME=True))
+    if kind == "ignored":
+        ignored = np.zeros((45, 80), bool)
+        ignored[:, 20:] = True
+        tracker.ignore(ignored, 30)
+    for i in range(19):
+        x = 60 if kind == "disconnected" and i >= 9 else 22
+        tracker.update(_score_hit(i), False, i/3, scene(i, kind, x=x))
+        assert tracker.candidate() is None
+
+
+@pytest.mark.parametrize("disturbance", ["camera", "sharp", "quiet"])
+def test_flame_free_score_track_needs_a_soft_anchor_and_quiet_surroundings(disturbance):
+    tracker = RegionTracker(cfg=ArmParams(PLUME=True))
+    for i in range(19):
+        rgb = np.full((45, 80, 3), 35, np.uint8)
+        scores = _score_hit(i)
+        rgb[scores > 0] = 125 if i % 2 else 65
+        if disturbance == "sharp":
+            rgb[::2, ::2] = 230
+        if disturbance == "camera":
+            rgb[:, 30:] = 220 if i % 2 else 35
+        tracker.update(scores, False, i/3, rgb)
+        hit = tracker.candidate()
+    if disturbance == "quiet":
+        assert hit.evidence == "scores" and hit.bbox_tiles[0] == 4
+    else:
+        assert hit is None

@@ -29,11 +29,11 @@ def test_public_report_matches_labels_and_alarm_totals(tile, path):
     (8, "single", {"furg/Car1", "furg/house5"}, 7, 11.8),
     (8, "multi", {"furg/house5"}, 15, 25.3),
     (8, "hybrid", {"furg/house5"}, 7, 11.8),
-    (8, "plume", set(), 7, 11.8),
+    (8, "plume", set(), 0, 0.0),
     (16, "single", {"furg/Car1", "furg/car2", "furg/house5"}, 5, 8.4),
     (16, "multi", {"furg/house5"}, 14, 23.6),
     (16, "hybrid", {"furg/house5"}, 5, 8.4),
-    (16, "plume", set(), 5, 8.4),
+    (16, "plume", set(), 0, 0.0),
 ])
 def test_paired_public_results(tile, tracker, missed, false, rate):
     labels = eval_clips.read_labels(ROOT / "testdata" / "heldout_labels.csv")
@@ -51,7 +51,7 @@ def test_paired_public_results(tile, tracker, missed, false, rate):
     assert summary["false_alarms_per_hour"] == rate
 
 
-def test_public_alert_locations_match_manifest_and_preserve_hybrid_fallback():
+def test_public_alert_locations_match_manifest_and_preserve_smoke_times():
     folder = ROOT / "docs" / "regression"
     with (folder / "locations.csv").open(newline="") as stream:
         locations = list(csv.DictReader(stream))
@@ -73,11 +73,14 @@ def test_public_alert_locations_match_manifest_and_preserve_hybrid_fallback():
                 for a in items:
                     box = tuple(int(a[k]) for k in ("left", "top", "right", "bottom"))
                     assert 0 <= box[0] < box[2] <= 1280 and 0 <= box[1] < box[3] <= 720
-                    rgb = mode == "plume" and row["clip"] in rgb_changes
-                    assert a["evidence"] == ("plume" if rgb else "scores")
+                    if mode == "plume":
+                        assert a["evidence"] == ("plume" if row["clip"] in rgb_changes else "aligned")
+                    else:
+                        assert a["evidence"] == "scores"
                     alerts[mode].append((a["seconds"], box))
-            if row["clip"] not in rgb_changes:
-                assert alerts["hybrid"] == alerts["plume"]
+            if row["label"] == "smoke" and row["clip"] not in rgb_changes:
+                assert alerts["hybrid"][0][0] == alerts["plume"][0][0]
+                assert alerts["hybrid"][0][1] != alerts["plume"][0][1]
     assert seen == len(locations)
 
 
@@ -117,7 +120,8 @@ def test_compare_all_modes_replays_identical_scores_and_checks_prior_baselines()
     assert result["summary"]["single"]["missed"] == ["synthetic"]
     assert result["clips"][0]["multi"] == result["clips"][0]["hybrid"] == [6.0]
     boxes = result["clips"][0]["locations"]
-    assert boxes["plume"] == boxes["hybrid"] and boxes["plume"][0]["evidence"] == "scores"
+    assert boxes["hybrid"][0]["evidence"] == "scores"
+    assert boxes["plume"] == []  # The black preview gives no corroboration.
     with pytest.raises(ValueError, match="archived"):
         compare_trackers.compare([(dict(row, multi8_s=""), samples)], Params(), 8, 1)
 
