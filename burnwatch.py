@@ -86,6 +86,7 @@ def main():
     tracking = parser.add_mutually_exclusive_group()
     tracking.add_argument("--multi-region", action="store_true", help="track all eligible regions")
     tracking.add_argument("--hybrid", action="store_true", help="verify persistent sources on secondary tracks")
+    tracking.add_argument("--plume", action="store_true", help="experimental hybrid plus RGB plume localization")
     parser.add_argument("--output", type=Path, default=Path("runs"))
     args = parser.parse_args()
     if args.pl_bit and args.rtl_bit:
@@ -109,7 +110,7 @@ def main():
         engine = PlEngine(args.pl_bit, params)
     else:
         engine = TileEngine(params, tile=8)     # the evaluated ARM-fast mode
-    arm = ArmParams(MULTI_REGION=args.multi_region, HYBRID=args.hybrid)
+    arm = ArmParams(MULTI_REGION=args.multi_region, HYBRID=args.hybrid, PLUME=args.plume)
     pipe = Pipeline(engine, params, arm, args.camera_id, time.time())
     print(f"Tracker: {arm.tracker}")
     sampler = Sampler(FPS)
@@ -157,6 +158,8 @@ def main():
                         record = dict(frame=count, elapsed_s=round(t,3), state="SUSPECT", tiles=event["tiles"],
                                       tracker=arm.tracker,
                                       score=event["score"], bbox_pixels=event["bbox"], image=photo)
+                        if arm.PLUME:
+                            record["evidence"] = result["region"].evidence
                         print(json.dumps(record), file=log, flush=True)
                         print(f"SUSPECT at {t:.1f}s: {out/photo}", flush=True)
                         if s3:

@@ -69,8 +69,10 @@ python tools/field_clips.py regression
 Select the tracker during tuning. The default follows the largest eligible
 region. Run `python tools/field_clips.py tune --set MULTI_REGION=1` to try
 tracking every eligible region. To test hybrid tracking, run
-`python tools/field_clips.py tune --set HYBRID=1`. These two options are
-mutually exclusive. Choose the tradeoff between misses and false
+`python tools/field_clips.py tune --set HYBRID=1`. For the experimental
+colour check, run `python tools/field_clips.py tune --set PLUME=1`.
+Select one option. Include smoke without flames and clear scenes with
+bright moving objects. Choose the tradeoff between misses and false
 alarms using tuning sessions alone. Regression and final scoring reuse the
 saved mode in both tile sizes. Keep the final set sealed until that choice is fixed.
 
@@ -90,6 +92,8 @@ experiment cannot be scored again through this tool. Use a new
 `--root PATH` before the subcommand and fresh final footage for a new study.
 
 Report smoke-window detections, non-smoke clips with alarms, total false
-alarms and time to first in-window alarm. Review the alarm locations as well.
+alarms and time to first in-window alarm when onset is known. Each clip's
+`locations` lists alert times, full-canvas boxes and which evidence triggered
+them. Review these against the images before counting a plume as localized.
 Byte hashes catch exact copies only. They cannot detect re-encoded duplicates
 or establish that two recordings are independent.

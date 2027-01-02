@@ -34,10 +34,20 @@ interrupted the track, and neither remaining fragment lasted six seconds.
 The [adversarial tests](../../tests/test_hybrid.py) also exercise rigid
 translation, shrinkage, intermittent evidence, gated frames and dropped input.
 
+Run `python -m pytest -q tests/test_plume.py` for the separate
+[RGB checks](../../tests/test_plume.py). A faint grey wave starts above a
+changing warm patch at frame 5. Both tile sizes report the wave at frame
+23, **6.0 s after generated onset** at 3 fps. A video test also checks the
+saved alert box through the local runner. Negative cases include a static
+orange sign, a warm source alone, an unrelated grey patch, uniform
+flashing, translation and global exposure changes.
+
 ## Public clips
 
-**Hybrid retained all seven smoke-labelled clips that triggered multi-region
-alarms.** It reduced false alarms by 8 of 15 at 8 × 8 and 9 of 14 at 16 × 16.
+**Plume mode added an alert on `house5` at both sizes.** Every non-smoke
+alarm time and box matched hybrid. The [visual review](#plume-localization)
+found visible smoke inside the new boxes for `Car1`, `car2` and `house5`.
+It also found a box below the plume on `case2_house`.
 These [32 videos](../../testdata/heldout_labels.csv) have been seen during
 development. This is a regression comparison. It cannot establish field
 sensitivity, and some alerts are off the plume.
@@ -47,9 +57,11 @@ sensitivity, and some alerts are off the plume.
 | 8 × 8 | Largest only | 6 / 8 | 2 / 8 | 7 / 24 | 11.8 |
 | 8 × 8 | Multi-region | 7 / 8 | 1 / 8 | 15 / 24 | 25.3 |
 | 8 × 8 | Hybrid | 7 / 8 | 1 / 8 | 7 / 24 | 11.8 |
+| 8 × 8 | Plume | 8 / 8 | 0 / 8 | 7 / 24 | 11.8 |
 | 16 × 16 | Largest only | 5 / 8 | 3 / 8 | 5 / 24 | 8.4 |
 | 16 × 16 | Multi-region | 7 / 8 | 1 / 8 | 14 / 24 | 23.6 |
 | 16 × 16 | Hybrid | 7 / 8 | 1 / 8 | 5 / 24 | 8.4 |
+| 16 × 16 | Plume | 8 / 8 | 0 / 8 | 5 / 24 | 8.4 |
 
 The [per-clip table](trackers.csv) lists alarm times in seconds from the start
 of each clip. A blank means no alarm. The rate counts every alarm over
@@ -59,7 +71,7 @@ some cameras move. Treat the hourly rates as a comparison on this set only.
 
 ### Where the choice matters
 
-All three trackers missed `furg/house5` at both sizes. Tracking only the largest
+The three score-only trackers missed `furg/house5` at both sizes. Tracking only the largest
 region also missed `furg/Car1` in both and `furg/car2` at 16 × 16. A larger
 object can interrupt the smaller region's persistence history. The
 [video regression test](../../tests/test_frame_rate.py) reproduces this
@@ -92,17 +104,54 @@ Hybrid remains optional because the 16 × 16 results include an off-plume
 alert and a late, partial overlap. Only independent recordings with labelled
 onsets and smoke locations can settle the tradeoff.
 
+### Plume localization
+
+The [location log](locations.csv) records each alarm in all four modes.
+For each smoke-labelled clip we checked the first saved or replayed frame
+in hybrid and plume modes. The two tile sizes share the same RGB preview,
+so the matching colour-based boxes below represent the same observations.
+All times are **seconds from clip start**. No onset or plume masks are
+annotated. This is a qualitative review.
+
+| Clip | Plume mode, both sizes | First box in pixels | What the frame shows |
+|---|---:|---|---|
+| `Car1` | 6.006 s | `0 0 528 224` | Dark smoke in the upper left with some bright sky. The old 16 × 16 box touched the plume edge at 20.354 s. |
+| `car2` | 6.006 s | `560 32 944 368` | Smoke above the hood, plus windshield and road. The old 16 × 16 alert covered people to the left. |
+| `car3` | 6.006 s | `592 0 1120 336` | Smoke and part of the car. The hybrid box at 6.340 s framed the smoke more tightly. |
+| `house5` | 9.676 s | `512 192 864 496` | Smoke above the flame, part of a window and the floor above. The raw tile response averaged just 0.01 on a 0–1 scale. |
+
+For the other four smoke clips, plume mode used the **same hybrid times and boxes**.
+
+| Clip | 8 × 8 | 16 × 16 |
+|---|---|---|
+| `case2_car` | 9.676 s, mostly a passing van and people | 10.344 s, smoke mixed with trees and sky |
+| `case2_house` | 7.007 s, street below the main plume | 7.007 s, same problem |
+| `hand_held_winnebago` | 11.678 s, small patch near the sky, overlap uncertain | 10.677 s, smoke over a hillside |
+| `house6` | 18.685 s, smoke around the dormer | 7.341 s, small patch near the roof and haze |
+
+An early prototype also associated a bright roadside object with changing
+light in `intel/driver-action-recognition`. We revised the source shape,
+colour and local change checks after inspecting these clips. The final
+RGB rule changed no negative decisions here. New cameras may show different
+failure modes. Smoke without visible flames relies on hybrid tracking.
+Keep this mode experimental until it is tested on independently labelled
+sessions, including flame-free smoke and moving orange objects.
+
 ### CPU cost
 
-| Tile size | Largest only | Multi-region | Hybrid | Hybrid overhead vs multi-region |
-|---|---:|---:|---:|---:|
-| 8 × 8 | 0.0459 ms | 0.2101 ms | 0.2166 ms | +0.0065 ms per sample |
-| 16 × 16 | 0.0438 ms | 0.2079 ms | 0.2122 ms | +0.0043 ms per sample |
+| Tile size | Largest only | Multi-region | Hybrid | Plume | RGB preview, separate |
+|---|---:|---:|---:|---:|---:|
+| 8 × 8 | 0.0438 ms | 0.2068 ms | 0.2166 ms | 0.3009 ms | 0.1373 ms |
+| 16 × 16 | 0.0427 ms | 0.1915 ms | 0.1980 ms | 0.2823 ms | 0.3281 ms |
 
-These are median process CPU times per sample over three complete passes
+These are median process CPU times per sample over four complete passes
 on a Windows laptop with an Intel Core i7-13650HX. The run rotated tracker
 order and used one OpenCV thread. It includes the tracker and alert state
-machine. Decoding, tile scoring, hardware transfers and rendering are excluded.
+machine. The extra preview cost is the median of four batches of 1,024 calls,
+cycling through the first frame of each of the first eight clips. Adding it
+to the tracker difference estimates **0.22 ms** extra at 8 × 8 and **0.41 ms**
+at 16 × 16 per ungated sample over hybrid. Decoding, tile scoring, hardware
+transfers and rendering are excluded.
 Timing varies with the host. No ARM or FPGA timing was measured here.
 
 ### How to reproduce
@@ -118,7 +167,10 @@ size processed 7,141 samples at about three frames per second, with default
 thresholds and no cloud verdicts. The [comparison tool](../../tools/compare_trackers.py)
 replays the same integer scores, timestamps and gates into separate histories.
 The measured run reused locally cached golden scores after checking the
-source hashes and sample counts. Both legacy modes reproduced every archived
+source hashes and sample counts. We decoded the RGB previews from the
+same videos and checked every timestamp against the cache. Direct video runs
+of the four colour-triggered clips and `intel/bottle-detection` agreed
+with replay at both sizes. All three prior modes reproduced every archived
 alarm time. Largest-only alarm times also matched the earlier
 [8 × 8](public8.json) and [16 × 16](public16.json) reports from before PR #3.
 Those historical files belong to the earlier motion check.

@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from detector.regions import RegionTracker
+from detector.plume import preview
 from detector.state import StateMachine
 
 FPS = 3.0
@@ -61,9 +62,16 @@ class Pipeline:
         # Both engines are fed at the same rate, so both use the sampled-rate cadence, not UPDATE_EVERY_PL.
         update = self.frame_no % self.params.UPDATE_EVERY_ARM == 0
         scores, gate, changed = self.engine.step(rgb, update)
+        tile_rgb = preview(rgb) if self.tracker.cfg.PLUME and not gate else None
+        result = self.step_scored(t, scores, gate, changed, tile_rgb)
+        result["rgb"] = rgb
+        return result
+
+    def step_scored(self, t, scores, gate, changed, tile_rgb=None):
+        """Shared post-scoring path for live frames and fixed-input regression replay."""
         self.frame_no += 1
         now = self.epoch + t
-        region = self.tracker.update(scores, gate, now)
+        region = self.tracker.update(scores, gate, now, tile_rgb)
         candidate = None if gate else self.tracker.candidate()
         if candidate is not None:
             region = candidate
@@ -73,5 +81,5 @@ class Pipeline:
                 self.tracker.ignore(a["mask"], a["until"])
             elif a["type"] == "rebaseline":
                 self.engine.reset()
-        return {"t": t, "rgb": rgb, "scores": scores, "gate": gate, "changed": changed,
+        return {"t": t, "scores": scores, "gate": gate, "changed": changed,
                 "region": region, "state": self.machine.state, "actions": actions}

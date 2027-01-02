@@ -87,9 +87,16 @@ class ArmParams:
     MIN_ACTIVE_FRAC: float = 0.5   # fraction of the recent samples required at the same tiles (0 disables)
     MULTI_REGION: bool = False     # opt in to one-to-one tracking of all eligible components
     HYBRID: bool = False           # independent tracks with extra evidence for interrupted dominance
+    PLUME: bool = False            # hybrid plus RGB evidence above a changing flame-like source
+
+    @property
+    def use_hybrid(self):
+        return self.HYBRID or self.PLUME
 
     @property
     def tracker(self):
+        if self.PLUME:
+            return "plume"
         return "hybrid" if self.HYBRID else "multi" if self.MULTI_REGION else "single"
 
     def __post_init__(self):
@@ -97,8 +104,10 @@ class ArmParams:
             raise TypeError("MULTI_REGION must be a bool")
         if not isinstance(self.HYBRID, bool):
             raise TypeError("HYBRID must be a bool")
-        if self.HYBRID and self.MULTI_REGION:
-            raise ValueError("Select either HYBRID or MULTI_REGION")
+        if not isinstance(self.PLUME, bool):
+            raise TypeError("PLUME must be a bool")
+        if sum((self.HYBRID, self.MULTI_REGION, self.PLUME)) > 1:
+            raise ValueError("Select only one of HYBRID, MULTI_REGION or PLUME")
         if not 0 <= self.MIN_ACTIVE_FRAC <= 1:
             raise ValueError("MIN_ACTIVE_FRAC must be in [0, 1]")
         if not 0 < self.SMOOTH <= 1:

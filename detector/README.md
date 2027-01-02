@@ -8,6 +8,7 @@ The integer reference model scores tiles. The ARM-side region tracker and alert 
 | `pipeline.py` | Source-time sampling, RGB preparation and shared engine, tracker and state-machine processing |
 | `golden.py` | **The specification:** integer pixel features, tile means, score/gate logic, baseline updates and serialized state |
 | `regions.py` | Smooths tile scores and tracks eligible 8-connected components. Candidates need persistence, growth or rise, and flicker. |
+| `plume.py` | Checks RGB tile averages for a changing grey patch above a persistent flame-like source. |
 | `state.py` | `StateMachine`: CLEAR / SUSPECT / CONFIRMED / REJECTED; returns actions (upload, ignore, rebaseline, verdict_timeout) and never executes them |
 | `__init__.py` | Package marker |
 
@@ -69,5 +70,35 @@ frame clears all tracks. See the [regression results](../docs/regression/README.
 for the tradeoff on the public clips.
 
 The tracker checks for a persistent source after applying the original geometry and flicker checks. At least `MIN_TILES` tiles in the current component must each fluctuate and be active in at least `MIN_ACTIVE_FRAC` of recent non-gated samples. This rejects an object that keeps moving across fresh tiles even if its bounding boxes overlap. Set `MIN_ACTIVE_FRAC=0` to replay the earlier rule. Setting `MIN_TURBULENCE=0` disables both fluctuation tests for geometry-only experiments.
+
+### Plume
+
+`ArmParams(PLUME=True)` or `burnwatch.py --plume` keeps hybrid tracking
+and adds an independent RGB check. Smoke in front of an already dark wall
+may barely affect the edge or mid-grey scores. In that case the extra
+check can localize smoke even when no tile reaches the normal flag threshold.
+The integer scorer, FPGA registers and alert cooldown stay unchanged.
+
+1. Use the same decimated pixels at both input sizes. Average them into
+   an 80 × 45 RGB preview. A gated frame, a confirmed dropped frame, a gap
+   over one second or loss of the warm source clears the colour history.
+2. Over the default six seconds, look for a connected orange-yellow core
+   with bright, strongly coloured tiles. Its area and brightness must vary
+   in **both** halves. This helps reject solid objects and signs.
+3. Above that core, look for a connected, mostly grey patch that brightens
+   and darkens in both halves. Discount frame-wide brightness changes,
+   require neighbouring support and reject uniform pulsing. Allow lateral
+   spread but require part of the patch to extend back over the source.
+   Ignored tiles cannot support either part of the test.
+4. Prefer the largest qualifying grey patch. Otherwise use the hybrid
+   candidate. The alert mask and box describe the selected patch. The
+   event score is still the mean raw tile score divided by 255. It can be
+   zero and should never be read as a probability.
+
+The colour rules are heuristics. Reflections, displays, red clothing and
+camera motion can resemble a changing source. Smoke without visible flame
+still relies on hybrid tracking. An early false alarm can consume the
+camera-wide cooldown and hide a later event. See the
+[visual review](../docs/regression/README.md#plume-localization).
 
 [`burnwatch.py`](../burnwatch.py) selects the software, HLS or AXI DMA engine. The [offline evaluator](../tools/eval_clips.py) and [replay viewer](../tools/replay_viewer.py) use the same pipeline. See the [board checks](../device/README.md) for hardware validation.

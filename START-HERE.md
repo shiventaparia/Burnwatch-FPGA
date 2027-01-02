@@ -13,8 +13,12 @@ object can interrupt a smaller smoke track. To follow all eligible regions,
 append `--multi-region` to any command above. That setting raised alarms on
 more smoke and non-smoke clips in the [public comparison](docs/regression/README.md#public-clips).
 Use `--hybrid` to keep secondary tracks while checking for a sustained
-source in the same area. Choose just one tracking option. The local event
-log identifies the tracker as `single`, `multi` or `hybrid`.
+source in the same area. To add an experimental check for smoke above
+visible flames, try `python burnwatch.py --video scene.mp4 --plume --view`.
+Choose just one tracker. In plume mode the event log identifies the
+evidence as `plume` for a colour-based location or `scores` for hybrid
+tracking. The score still measures the original tile response and can
+be low even on a visible plume.
 
 ```sh
 python tools/synthetic_regression.py --hybrid
