@@ -52,12 +52,17 @@ python tools/heldout_eval.py --tile 16 --out runs/single16.json
 python tools/heldout_eval.py --tile 16 --multi-region --out runs/multi16.json
 python tools/heldout_eval.py --tile 8 --hybrid --out runs/hybrid8.json
 python tools/heldout_eval.py --tile 16 --hybrid --out runs/hybrid16.json
+python tools/heldout_eval.py --tile 8 --plume --out runs/plume8.json
+python tools/heldout_eval.py --tile 16 --plume --out runs/plume16.json
 ```
 
-To score the videos once per tile size and replay all three trackers, run
-`python tools/compare_trackers.py --out runs/trackers.json`. This checks
-video hashes and both legacy modes against [the archived times](../regression/trackers.csv).
-It reports process CPU time for the software pipeline after scoring.
+To score the videos once per tile size and replay all four trackers, run
+`python tools/compare_trackers.py --out runs/trackers.json --locations runs/locations.csv`.
+This checks video hashes and all three prior modes against
+[the archived times](../regression/trackers.csv). It reports process CPU
+time after scoring and measures RGB preview preparation separately.
+Compare the CSV with [the saved alert locations](../regression/locations.csv).
+Each row records a timestamp, full-canvas box and evidence source.
 Use Python 3.11 or later for this comparison tool.
 
 Keep the same input files and labels across runs. Use `--clips PATH` if the

@@ -170,7 +170,7 @@ def evaluate(row, frames, params, arm, motion=None, snapshots=None, tile=8):
     snapshots: a folder; the annotated frame at each SUSPECT is saved there as <clip>_<t>s.jpg, so a reviewer
     can check that the region is on the smoke (the time window alone can't tell).
     """
-    uploads, gated, peak = [], 0, 0
+    uploads, locations, gated, peak = [], [], 0, 0
     length, count = 0.0, 0
     measured = CameraMotion() if motion is None else None
     for f in pipeline(frames, params, arm, tile):
@@ -183,6 +183,8 @@ def evaluate(row, frames, params, arm, motion=None, snapshots=None, tile=8):
             peak = max(peak, f["region"].tiles)
         if any(a["type"] == "upload" for a in f["actions"]):
             uploads.append(f["t"])
+            if f["region"] is not None:
+                locations.append(dict(t=round(f["t"], 3), bbox=f["region"].bbox, evidence=f["region"].evidence))
             if snapshots:
                 from tools.replay_viewer import render   # lazy: replay_viewer imports this module
                 os.makedirs(snapshots, exist_ok=True)
@@ -194,7 +196,7 @@ def evaluate(row, frames, params, arm, motion=None, snapshots=None, tile=8):
     verdict = classify_alarms(row, uploads, length, require_window=True)
     hits = verdict["hits"]
     return {"clip": row["clip"], "label": row["label"], "length": length, "frames": count,
-            "window": verdict["window"], "alarms": uploads,
+            "window": verdict["window"], "alarms": uploads, "locations": locations,
             "suspect_t": hits[0] if hits else uploads[0] if uploads else None,
             "detected": verdict["detected"], "tts": verdict["tts"],
             "false": len(verdict["false_alarms"]), "gated": gated, "peak": peak, "motion": motion,

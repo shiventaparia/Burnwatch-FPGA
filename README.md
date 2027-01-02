@@ -34,14 +34,23 @@ flicker in smaller tracks. On [32 public clips](docs/regression/README.md#public
 it matched multi-region's smoke-clip alarm count and the default's false-alarm
 count. It remains opt-in pending independent field validation.
 
+Try `python burnwatch.py --video scene.mp4 --plume --view` for the
+[experimental plume mode](detector/README.md#plume). It keeps hybrid tracking
+and checks for a changing grey patch above a flickering flame-like source.
+It found the smoke above the model house in `house5`. The
+[first-alert review](docs/regression/README.md#plume-localization) also
+shows where it still boxes the wrong object.
+
 | Tile size | Tracker | Smoke clips missed | Non-smoke clips with an alarm |
 |---|---|---:|---:|
 | 8 × 8 | Largest only (default) | 2 / 8 | 7 / 24 |
 | 8 × 8 | Multi-region | 1 / 8 | 15 / 24 |
 | 8 × 8 | Hybrid | 1 / 8 | 7 / 24 |
+| 8 × 8 | Plume | 0 / 8 | 7 / 24 |
 | 16 × 16 | Largest only (default) | 3 / 8 | 5 / 24 |
 | 16 × 16 | Multi-region | 1 / 8 | 14 / 24 |
 | 16 × 16 | Hybrid | 1 / 8 | 5 / 24 |
+| 16 × 16 | Plume | 0 / 8 | 5 / 24 |
 
 A miss means no alarm anywhere in a smoke-labelled clip. A box may land away from smoke. These clips lack measured smoke onset times, so they cannot establish detection delay. See [per-clip alarm times](docs/regression/trackers.csv) and the separate [28-clip tuning set](docs/test_table.md).
 

@@ -29,9 +29,11 @@ def test_public_report_matches_labels_and_alarm_totals(tile, path):
     (8, "single", {"furg/Car1", "furg/house5"}, 7, 11.8),
     (8, "multi", {"furg/house5"}, 15, 25.3),
     (8, "hybrid", {"furg/house5"}, 7, 11.8),
+    (8, "plume", set(), 7, 11.8),
     (16, "single", {"furg/Car1", "furg/car2", "furg/house5"}, 5, 8.4),
     (16, "multi", {"furg/house5"}, 14, 23.6),
     (16, "hybrid", {"furg/house5"}, 5, 8.4),
+    (16, "plume", set(), 5, 8.4),
 ])
 def test_paired_public_results(tile, tracker, missed, false, rate):
     labels = eval_clips.read_labels(ROOT / "testdata" / "heldout_labels.csv")
@@ -47,6 +49,36 @@ def test_paired_public_results(tile, tracker, missed, false, rate):
     summary = heldout_eval.summarise(clips)
     assert summary["clean_clips_alarmed"] == f"{false}/24"
     assert summary["false_alarms_per_hour"] == rate
+
+
+def test_public_alert_locations_match_manifest_and_preserve_hybrid_fallback():
+    folder = ROOT / "docs" / "regression"
+    with (folder / "locations.csv").open(newline="") as stream:
+        locations = list(csv.DictReader(stream))
+    with (folder / "trackers.csv").open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    rgb_changes = {"furg/Car1", "furg/car2", "furg/car3", "furg/house5"}
+    seen = 0
+    for tile in ("8", "16"):
+        for row in rows:
+            alerts = {}
+            for mode in ("single", "multi", "hybrid", "plume"):
+                items = [a for a in locations if (a["clip"], a["tile"], a["tracker"]) == (row["clip"], tile, mode)]
+                seen += len(items)
+                # Both files round the source time independently. For example
+                # 16.34968 s gives 16.350 in one file and 16.3 in the other.
+                times = [float(t) for t in row[f"{mode}{tile}_s"].split()]
+                assert [float(a["seconds"]) for a in items] == pytest.approx(times, abs=0.0505)
+                alerts[mode] = []
+                for a in items:
+                    box = tuple(int(a[k]) for k in ("left", "top", "right", "bottom"))
+                    assert 0 <= box[0] < box[2] <= 1280 and 0 <= box[1] < box[3] <= 720
+                    rgb = mode == "plume" and row["clip"] in rgb_changes
+                    assert a["evidence"] == ("plume" if rgb else "scores")
+                    alerts[mode].append((a["seconds"], box))
+            if row["clip"] not in rgb_changes:
+                assert alerts["hybrid"] == alerts["plume"]
+    assert seen == len(locations)
 
 
 def test_reject_inconsistent_benchmark_chunks():
@@ -66,22 +98,26 @@ def test_heldout_rejects_mixed_tracker_chunks():
         heldout_eval.merge(parts, labels)
     with pytest.raises(ValueError, match="tracker"):
         heldout_eval.merge([dict(parts[0], tracker="hybrid"), parts[1]], labels)
+    with pytest.raises(ValueError, match="tracker"):
+        heldout_eval.merge([dict(parts[0], tracker="plume"), parts[1]], labels)
 
 
-def test_compare_all_modes_replays_identical_scores_and_checks_both_baselines():
+def test_compare_all_modes_replays_identical_scores_and_checks_prior_baselines():
     import numpy as np
 
-    row = dict(clip="synthetic", label="smoke", single8_s="", multi8_s="6.0")
+    row = dict(clip="synthetic", label="smoke", single8_s="", multi8_s="6.0", hybrid8_s="6.0")
     samples = []
     for i in range(21):
         scores = np.zeros((45, 80), dtype=np.uint8)
         scores[2:18, 1:17] = 120
         scores[35-i//3:41, 52:58] = 110 if i % 2 else 245
         scores.setflags(write=False)
-        samples.append((i / 3, (scores, False, 0)))
+        samples.append((i / 3, (scores, False, 0, np.zeros((45, 80, 3), np.uint8))))
     result = compare_trackers.compare([(row, samples)], Params(), 8, 2)
     assert result["summary"]["single"]["missed"] == ["synthetic"]
     assert result["clips"][0]["multi"] == result["clips"][0]["hybrid"] == [6.0]
+    boxes = result["clips"][0]["locations"]
+    assert boxes["plume"] == boxes["hybrid"] and boxes["plume"][0]["evidence"] == "scores"
     with pytest.raises(ValueError, match="archived"):
         compare_trackers.compare([(dict(row, multi8_s=""), samples)], Params(), 8, 1)
 
@@ -97,13 +133,14 @@ def test_multi_region_override_must_be_explicit():
         eval_clips.split_params({"MULTI_REGION": 0.5})
 
 
-@pytest.mark.parametrize("mode, flags", [("single", []), ("multi", ["--multi-region"]), ("hybrid", ["--hybrid"])])
+@pytest.mark.parametrize("mode, flags", [("single", []), ("multi", ["--multi-region"]),
+                                         ("hybrid", ["--hybrid"]), ("plume", ["--plume"])])
 def test_public_cli_tags_tracker_and_passes_mode_to_each_clip(tmp_path, monkeypatch, mode, flags):
     calls = []
 
-    def run_clip(row, tile, snapshots, *, multi_region, hybrid, clips_dir):
-        calls.append((row["clip"], tile, multi_region, hybrid, clips_dir))
-        return dict(clip=row["clip"], label=row["label"], alarms=[], seconds=10)
+    def run_clip(row, tile, snapshots, *, multi_region, hybrid, plume, clips_dir):
+        calls.append((row["clip"], tile, multi_region, hybrid, plume, clips_dir))
+        return dict(clip=row["clip"], label=row["label"], alarms=[], seconds=10, tts=None)
 
     monkeypatch.setattr(heldout_eval, "run_clip", run_clip)
     out = tmp_path / "report.json"
@@ -112,8 +149,9 @@ def test_public_cli_tags_tracker_and_passes_mode_to_each_clip(tmp_path, monkeypa
     heldout_eval.main()
     result = json.loads(out.read_text())
     assert result["tracker"] == mode
+    assert "tts" not in result["clips"][0]
     assert (result["source"], result["split"]) == ("public", "regression")
-    assert calls == [("furg/Car1", 16, mode == "multi", mode == "hybrid", "cache")]
+    assert calls == [("furg/Car1", 16, mode == "multi", mode == "hybrid", mode == "plume", "cache")]
 
 
 def test_merge_preserves_tracker_and_rejects_incompatible_inputs(tmp_path, monkeypatch):

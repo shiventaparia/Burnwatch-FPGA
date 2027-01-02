@@ -2,14 +2,16 @@
 
 Floats are fine here: this never goes to HW. Time is always passed in (seconds); nothing here reads a clock.
 
-Per processed frame (gated frames are skipped and change nothing):
+Per processed frame (gates pause score tracks and clear optional RGB evidence):
   1. s = (1 - SMOOTH)*s + SMOOTH*scores                    temporal smoothing (default 0.6 / 0.4)
   2. mask = s >= T_FLAG, minus any ignore masks still active  (REJECTED cooldown)
   3. By default track only the largest 8-connected component with >= MIN_TILES tiles.
      Continue its history while bounding boxes overlap. An unrelated larger blob can steal the track.
   4. MULTI_REGION and HYBRID match eligible components one-to-one by highest IoU.
      HYBRID requires sustained local evidence for tracks displaced by a larger object.
-  5. candidate() returns the largest qualifying track that has lasted >= PERSIST_S and, over the last
+     PLUME runs HYBRID and also checks the RGB preview for source-associated smoke.
+  5. In the absence of an RGB plume, candidate() returns the largest qualifying score track
+     that has lasted >= PERSIST_S and, over the last
      PERSIST_S seconds, grew by GROW_FRAC of its area, or moved its top edge up >= RISE_TILES, or moved
      its centroid up. It must also be turbulent: the mean over its tiles and over the window of
      |score(t) - score(t-1)| is >= MIN_TURBULENCE. Smoke flickers; a reset ghost, a standing person or a
@@ -22,6 +24,7 @@ import cv2
 import numpy as np
 
 from detector.config import TILE_FULL, TILES_X, TILES_Y, ArmParams
+from detector.plume import PlumeEvidence
 
 
 class Region:
@@ -29,6 +32,7 @@ class Region:
 
     def __init__(self, t):
         self.first_t = t
+        self.evidence = "scores"
         self.leading_since = None
         self.history = deque()          # (t, area, top_row, centroid_row)
         self.mask = None           # bool [45, 80]
@@ -81,6 +85,8 @@ class RegionTracker:
         self.regions = []          # all active tracked Regions
         self.region = None         # primary tracked Region (largest, or qualifying candidate), or None
         self.recent = deque()      # (t, raw scores) of the non-gated frames in the last PERSIST_S seconds
+        self.plume = PlumeEvidence(self.cfg) if self.cfg.PLUME else None
+        self.cloud = None
 
     def ignore(self, mask, until):
         """Ignore these tiles until time `until` (REJECTED cooldown)."""
@@ -92,10 +98,16 @@ class RegionTracker:
         self.regions.clear()
         self.region = None
         self.recent.clear()
+        self.cloud = None
+        if self.plume is not None:
+            self.plume.clear()
 
-    def update(self, scores, gate, t):
+    def update(self, scores, gate, t, tile_rgb=None):
         """Feed one processed frame. Returns the primary tracked Region or None."""
+        self.cloud = None
         if gate:
+            if self.plume is not None:
+                self.plume.clear()
             return self.region
         a = self.cfg.SMOOTH
         self.s = (1 - a) * self.s + a * scores.astype(np.float32)
@@ -104,6 +116,15 @@ class RegionTracker:
             self.recent.popleft()
         mask = self.s >= self.t_flag
         self.ignores = [(m, u) for m, u in self.ignores if t < u]
+        if self.plume is not None:
+            cloud = self.plume.update(t, tile_rgb, self.ignores)
+            if cloud is not None:
+                x, y, w, h = cv2.boundingRect(cloud.astype(np.uint8))
+                self.cloud = Region(self.plume.samples[0].t)
+                self.cloud.evidence = "plume"
+                self.cloud.mask = cloud
+                self.cloud.bbox_tiles = (x, y, x + w, y + h)
+                self.cloud.score_mean = float(scores[cloud].mean())
         for m, _ in self.ignores:
             mask &= ~m
 
@@ -145,7 +166,7 @@ class RegionTracker:
 
         self.regions = next_regions
         self.region = max(self.regions, key=lambda r: (r.tiles, -r.first_t))
-        if self.cfg.HYBRID:
+        if self.cfg.use_hybrid:
             # Record dominance before candidate() changes the displayed region.
             leader = max(self.regions, key=lambda r: r.history[-1][1])
             for r in self.regions:
@@ -191,7 +212,7 @@ class RegionTracker:
             fluctuating = variation.mean(axis=0) >= c.MIN_TURBULENCE
             if np.count_nonzero(active & fluctuating) < c.MIN_TILES:
                 return False
-        return not c.HYBRID or self._consistent_track(r, window)
+        return not c.use_hybrid or self._consistent_track(r, window)
 
     def _consistent_track(self, r, window):
         """Verify the direction over time, then check interrupted tracks for a local source."""
@@ -231,8 +252,10 @@ class RegionTracker:
         return bool(np.any(stats[1:, cv2.CC_STAT_AREA] >= c.MIN_TILES))
 
     def candidate(self):
-        """The largest tracked region that has persisted and is rising or spreading, else None."""
+        """Prefer an eligible RGB patch. Otherwise use the largest qualifying score track."""
         qualifying = [r for r in self.regions if self._qualifies(r)]
+        if self.cloud is not None:
+            return self.cloud
         if not qualifying:
             return None
         best = max(qualifying, key=lambda r: (r.tiles, -r.first_t))

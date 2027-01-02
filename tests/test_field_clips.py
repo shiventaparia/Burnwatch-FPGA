@@ -91,7 +91,7 @@ def test_separate_sessions_and_no_identical_video(prepared, name, data, message)
     assert not (prepared / "final" / "report.json").exists()
 
 
-@pytest.mark.parametrize("mode", ["MULTI_REGION", "HYBRID"])
+@pytest.mark.parametrize("mode", ["MULTI_REGION", "HYBRID", "PLUME"])
 def test_final_is_one_pass_in_both_modes_with_saved_settings(prepared, mode):
     field.score(prepared, "tune", {"MIN_TILES": "7", mode: "1"})
     row(prepared, "final", "day2/clear", b"third")
