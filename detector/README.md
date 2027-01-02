@@ -9,6 +9,7 @@ The integer reference model scores tiles. The ARM-side region tracker and alert 
 | `golden.py` | **The specification:** integer pixel features, tile means, score/gate logic, baseline updates and serialized state |
 | `regions.py` | Smooths tile scores and tracks eligible 8-connected components. Candidates need persistence, growth or rise, and flicker. |
 | `plume.py` | Checks RGB tile averages for a changing grey patch above a persistent flame-like source. |
+| `verification.py` | Checks the RGB evidence behind a hybrid candidate in plume mode and refines its box. |
 | `state.py` | `StateMachine`: CLEAR / SUSPECT / CONFIRMED / REJECTED; returns actions (upload, ignore, rebaseline, verdict_timeout) and never executes them |
 | `__init__.py` | Package marker |
 
@@ -90,14 +91,37 @@ The integer scorer, FPGA registers and alert cooldown stay unchanged.
    require neighbouring support and reject uniform pulsing. Allow lateral
    spread but require part of the patch to extend back over the source.
    Ignored tiles cannot support either part of the test.
-4. Prefer the largest qualifying grey patch. Otherwise use the hybrid
-   candidate. The alert mask and box describe the selected patch. The
-   event score is still the mean raw tile score divided by 255. It can be
-   zero and should never be read as a probability.
+4. Prefer the largest qualifying grey patch (`plume`). If that check
+   fails, verify the hybrid candidates as described below.
+
+#### Verifying a score candidate
+
+The score check uses the same non-gated observations as the hybrid
+tracker. It runs only after a track has passed the usual persistence,
+growth and flicker checks. Gated frames supply no evidence. A confirmed
+dropped frame discards both histories.
+
+- **Moving source (`aligned`).** Look for a bright warm component that
+  changes area and persists in both halves of the window. Reject large
+  position jumps. Translate the grey tiles in each observation to line up
+  the source centres before measuring change. A connected grey patch must
+  remain near the source and change over time. The search widens with
+  height and includes sideways spread near the upper edge of the frame.
+  During a brief occlusion the previous centre can guide the search for
+  up to half a second. The box still requires current grey pixels.
+- **No matching source (`scores`).** A qualifying track can still trigger
+  when it contains a smooth, changing 3 × 3 group of grey tiles. In at
+  least three quarters of the observed transitions, fewer than 5% of tiles
+  outside that track may change by more than 20 brightness levels. This
+  rejects a moving background but can also miss smoke in busy scenes.
+
+The alert mask and box describe the selected patch. The event score is
+the mean raw tile score divided by 255. It can be zero and should never
+be read as a probability.
 
 The colour rules are heuristics. Reflections, displays, red clothing and
 camera motion can resemble a changing source. Smoke without visible flame
-still relies on hybrid tracking. An early false alarm can consume the
+still relies on verified hybrid tracking. An early false alarm can consume the
 camera-wide cooldown and hide a later event. See the
 [visual review](../docs/regression/README.md#plume-localization).
 

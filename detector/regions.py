@@ -25,6 +25,7 @@ import numpy as np
 
 from detector.config import TILE_FULL, TILES_X, TILES_Y, ArmParams
 from detector.plume import PlumeEvidence
+from detector.verification import verify
 
 
 class Region:
@@ -87,6 +88,8 @@ class RegionTracker:
         self.recent = deque()      # (t, raw scores) of the non-gated frames in the last PERSIST_S seconds
         self.plume = PlumeEvidence(self.cfg) if self.cfg.PLUME else None
         self.cloud = None
+        self.previews = deque()
+        self.verified = None
 
     def ignore(self, mask, until):
         """Ignore these tiles until time `until` (REJECTED cooldown)."""
@@ -99,12 +102,15 @@ class RegionTracker:
         self.region = None
         self.recent.clear()
         self.cloud = None
+        self.previews.clear()
+        self.verified = None
         if self.plume is not None:
             self.plume.clear()
 
     def update(self, scores, gate, t, tile_rgb=None):
         """Feed one processed frame. Returns the primary tracked Region or None."""
         self.cloud = None
+        self.verified = None
         if gate:
             if self.plume is not None:
                 self.plume.clear()
@@ -118,13 +124,13 @@ class RegionTracker:
         self.ignores = [(m, u) for m, u in self.ignores if t < u]
         if self.plume is not None:
             cloud = self.plume.update(t, tile_rgb, self.ignores)
+            # Mirror the hybrid tracker's non-gated score history. This
+            # window can only verify an already qualifying score track.
+            self.previews.append((t, tile_rgb.copy()))
+            while len(self.previews) > len(self.recent):
+                self.previews.popleft()
             if cloud is not None:
-                x, y, w, h = cv2.boundingRect(cloud.astype(np.uint8))
-                self.cloud = Region(self.plume.samples[0].t)
-                self.cloud.evidence = "plume"
-                self.cloud.mask = cloud
-                self.cloud.bbox_tiles = (x, y, x + w, y + h)
-                self.cloud.score_mean = float(scores[cloud].mean())
+                self.cloud = self._patch(cloud, self.plume.samples[0].t, "plume")
         for m, _ in self.ignores:
             mask &= ~m
 
@@ -251,13 +257,32 @@ class RegionTracker:
         _, _, stats, _ = cv2.connectedComponentsWithStats(local, connectivity=8)
         return bool(np.any(stats[1:, cv2.CC_STAT_AREA] >= c.MIN_TILES))
 
+    def _patch(self, mask, start, evidence):
+        x, y, w, h = cv2.boundingRect(mask.astype(np.uint8))
+        region = Region(start)
+        region.evidence = evidence
+        region.mask = mask
+        region.bbox_tiles = (x, y, x + w, y + h)
+        region.score_mean = float(self.recent[-1][1][mask].mean())
+        return region
+
     def candidate(self):
-        """Prefer an eligible RGB patch. Otherwise use the largest qualifying score track."""
-        qualifying = [r for r in self.regions if self._qualifies(r)]
+        """In plume mode verify score candidates when the independent RGB check misses."""
         if self.cloud is not None:
             return self.cloud
+        qualifying = [r for r in self.regions if self._qualifies(r)]
         if not qualifying:
             return None
-        best = max(qualifying, key=lambda r: (r.tiles, -r.first_t))
+        qualifying.sort(key=lambda r: (r.tiles, -r.first_t), reverse=True)
+        best = qualifying[0]
+        if self.plume is not None:
+            if self.verified is None:
+                self.verified = verify(self.previews, qualifying, self.ignores, self.cfg)
+            patch, best = self.verified
+            if patch is not None:
+                self.cloud = self._patch(patch, self.previews[0][0], "aligned")
+                return self.cloud
+            if best is None:
+                return None
         self.region = best
         return best
